@@ -53,6 +53,35 @@ export interface Sticker {
   createdAt: number
 }
 
+export type CampusAdviceRole = 'senior_female' | 'senior_male'
+
+export interface CampusAdvice {
+  id: number
+  role: CampusAdviceRole
+  nickname: string | null
+  content: string
+  createdAt: number
+}
+
+export type CampusAdviceSort = 'likes' | 'latest'
+
+export interface CampusAdviceListItem extends CampusAdvice {
+  likeCount: number
+  liked: boolean
+}
+
+export interface CampusAdviceLikeResult {
+  likeCount: number
+  liked: boolean
+}
+
+export interface CreateCampusAdviceInput {
+  role: CampusAdviceRole
+  nickname: string | null
+  content: string
+  createdAt?: number
+}
+
 export interface AppendMessageInput {
   conversationId: string
   role: MessageRole
@@ -135,7 +164,7 @@ export class MemoryStore {
     limit: number
     before?: { lastMessageAt: number; id: string }
   }): Conversation[] {
-    const conditions = ["status = 'closed'"]
+    const conditions = ["status = 'closed'", 'EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = conversations.id)']
     const parameters: Array<string | number> = []
     if (options.before) {
       conditions.push('(last_message_at < ? OR (last_message_at = ? AND id < ?))')
@@ -396,6 +425,65 @@ export class MemoryStore {
     `).all(pattern, pattern, pattern, limit).map(mapSticker)
   }
 
+  createCampusAdvice(input: CreateCampusAdviceInput): CampusAdvice {
+    const createdAt = input.createdAt ?? Date.now()
+    const result = this.db.prepare(`
+      INSERT INTO campus_advice (role, nickname, content, created_at)
+      VALUES (?, ?, ?, ?)
+    `).run(input.role, input.nickname, input.content, createdAt)
+    const row = this.db.prepare('SELECT * FROM campus_advice WHERE id = ?').get(Number(result.lastInsertRowid))
+    if (!row) throw new Error('建议保存后读取失败')
+    return mapCampusAdvice(row)
+  }
+
+  listCampusAdvice(limit = 100, sort: CampusAdviceSort = 'latest', clientId?: string): CampusAdviceListItem[] {
+    if (sort !== 'likes' && sort !== 'latest') throw new TypeError('未知的建议排序方式')
+    return this.db.prepare(`
+      SELECT advice.*, COUNT(likes.client_id) AS like_count,
+             MAX(likes.client_id = ?) AS liked
+      FROM campus_advice advice
+      LEFT JOIN campus_advice_likes likes ON likes.advice_id = advice.id
+      GROUP BY advice.id
+      ORDER BY ${sort === 'likes' ? 'like_count DESC,' : ''} advice.created_at DESC, advice.id DESC
+      LIMIT ?
+    `).all(clientId ?? '', limit).map(mapCampusAdviceListItem)
+  }
+
+  setCampusAdviceLike(adviceId: number, clientId: string, liked: boolean): CampusAdviceLikeResult | null {
+    return this.transaction(() => {
+      const exists = this.db.prepare('SELECT 1 FROM campus_advice WHERE id = ?').get(adviceId)
+      if (!exists) return null
+      if (liked) {
+        this.db.prepare(`
+          INSERT INTO campus_advice_likes (advice_id, client_id, created_at) VALUES (?, ?, ?)
+          ON CONFLICT DO NOTHING
+        `).run(adviceId, clientId, Date.now())
+      } else {
+        this.db.prepare('DELETE FROM campus_advice_likes WHERE advice_id = ? AND client_id = ?')
+          .run(adviceId, clientId)
+      }
+      const row = this.db.prepare(`
+        SELECT COUNT(*) AS like_count,
+               EXISTS(SELECT 1 FROM campus_advice_likes WHERE advice_id = ? AND client_id = ?) AS liked
+        FROM campus_advice_likes WHERE advice_id = ?
+      `).get(adviceId, clientId, adviceId)
+      return { likeCount: Number((row as { like_count: number }).like_count), liked: Boolean((row as { liked: number }).liked) }
+    })
+  }
+
+  searchCampusAdviceByKeywords(keywords: string[], limit = 4): CampusAdvice[] {
+    const terms = keywords.filter(Boolean).slice(0, 6)
+    if (!terms.length) return []
+    const conditions = terms.map(() => 'content LIKE ? ESCAPE char(92)').join(' OR ')
+    const patterns = terms.map((term) => `%${term.replace(/[\\%_]/g, (char) => `\\${char}`)}%`)
+    return this.db.prepare(`
+      SELECT * FROM campus_advice
+      WHERE ${conditions}
+      ORDER BY created_at DESC, id DESC
+      LIMIT ?
+    `).all(...patterns, limit).map(mapCampusAdvice)
+  }
+
   private initializeSchema(): void {
     const version = this.db.prepare('PRAGMA user_version').get() as { user_version: number }
     try {
@@ -435,6 +523,24 @@ export class MemoryStore {
           use_cases TEXT NOT NULL,
           source_conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
           created_at INTEGER NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS campus_advice (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          role TEXT NOT NULL CHECK (role IN ('senior_female', 'senior_male')),
+          nickname TEXT,
+          content TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS campus_advice_created_at_id
+          ON campus_advice(created_at DESC, id DESC);
+
+        CREATE TABLE IF NOT EXISTS campus_advice_likes (
+          advice_id INTEGER NOT NULL REFERENCES campus_advice(id) ON DELETE CASCADE,
+          client_id TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY (advice_id, client_id)
         );
 
         CREATE VIRTUAL TABLE IF NOT EXISTS conversations_fts USING fts5(
@@ -563,6 +669,26 @@ function mapMessage(row: unknown): StoredMessage {
     content: JSON.parse(value.content as string),
     text: value.text as string,
     createdAt: value.created_at as number
+  }
+}
+
+function mapCampusAdvice(row: unknown): CampusAdvice {
+  const value = row as Record<string, unknown>
+  return {
+    id: value.id as number,
+    role: value.role as CampusAdviceRole,
+    nickname: value.nickname as string | null,
+    content: value.content as string,
+    createdAt: value.created_at as number
+  }
+}
+
+function mapCampusAdviceListItem(row: unknown): CampusAdviceListItem {
+  const value = row as Record<string, unknown>
+  return {
+    ...mapCampusAdvice(value),
+    likeCount: Number(value.like_count),
+    liked: Boolean(value.liked)
   }
 }
 

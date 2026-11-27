@@ -31,9 +31,11 @@ export class OpenAIChatCompletionsLlmClient implements LlmClient {
     onText?: (delta: string) => void
   ): Promise<LlmResponse> {
     try {
+      // 不带这个参数时流式响应不返回用量，界面上的 Token 数会一直是 0
       const stream = this.client.chat.completions.stream({
         ...this.createParams(request),
-        stream: true
+        stream: true,
+        stream_options: { include_usage: true }
       }, {
         signal: request.signal
       })

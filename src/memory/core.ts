@@ -214,7 +214,8 @@ export function approximateTokenCount(content: string): number {
 }
 
 function normalizeContent(content: string): string {
-  return content.trim().replace(/\s*\r?\n\s*/g, ' ')
+  // 条目按行存储，任何行终止符（含孤立的 \r）都必须压成空格，否则该条目之后无法再被解析
+  return content.trim().replace(/\s*(?:\r\n|[\n\r\u2028\u2029])\s*/g, ' ')
 }
 
 function withoutCounter(lines: string[]): string[] {

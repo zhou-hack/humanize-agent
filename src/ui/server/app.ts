@@ -16,6 +16,10 @@ import type {
   CommandApprovalHandler,
   CommandApprovalRequest
 } from '../../tools/tool_calling/index.js'
+import {
+  ConnectionError,
+  type ConnectionManager
+} from './connection.js'
 
 const DEFAULT_STATIC_ROOT = fileURLToPath(new URL('../web/', import.meta.url))
 const MAX_BODY_BYTES = 64 * 1024
@@ -26,6 +30,7 @@ type UiSession = Pick<CliSession, 'run' | 'snapshot' | 'cd' | 'setPermission' | 
 export interface UiRuntimeOptions {
   memory: Pick<MemoryService, 'startNewConversation' | 'store'>
   createSession: (requestApproval: CommandApprovalHandler) => Promise<UiSession>
+  connection?: Pick<ConnectionManager, 'model' | 'getPublicConfig' | 'save' | 'listModels'>
   model?: string
   staticRoot?: string
 }
@@ -73,7 +78,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
 
   const state = (): Record<string, unknown> => ({
     ...session.snapshot(),
-    model: options.model ?? null,
+    model: options.connection ? options.connection.model || null : options.model ?? null,
     running: active !== undefined || runStarting
   })
 
@@ -82,6 +87,27 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
       const url = new URL(request.url ?? '/', 'http://127.0.0.1')
       if (url.pathname === '/api/state' && request.method === 'GET') {
         sendJson(response, 200, state())
+        return
+      }
+      if (url.pathname === '/api/connection' && request.method === 'GET') {
+        if (!options.connection) throw new HttpError(404, 'API 不存在')
+        sendJson(response, 200, options.connection.getPublicConfig())
+        return
+      }
+      if (url.pathname === '/api/connection/models' && request.method === 'POST') {
+        if (!options.connection) throw new HttpError(404, 'API 不存在')
+        const body = await readJson(request)
+        sendJson(response, 200, { models: await options.connection.listModels(body) })
+        return
+      }
+      if (url.pathname === '/api/connection' && request.method === 'POST') {
+        if (!options.connection) throw new HttpError(404, 'API 不存在')
+        if (active || runStarting || archiving) {
+          throw new HttpError(409, '任务运行或归档期间不能保存连接设置')
+        }
+        const body = await readJson(request)
+        const connection = await options.connection.save(body)
+        sendJson(response, 200, { connection, state: state() })
         return
       }
       if (url.pathname === '/api/history' && request.method === 'GET') {
@@ -183,6 +209,51 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
         sendJson(response, 200, { ok: true })
         return
       }
+      if (url.pathname === '/api/campus-advice' && request.method === 'GET') {
+        const sort = url.searchParams.get('sort') ?? 'latest'
+        if (sort !== 'likes' && sort !== 'latest') throw new HttpError(400, 'sort 必须是 likes 或 latest')
+        sendJson(response, 200, {
+          items: options.memory.store.listCampusAdvice(100, sort, parseClientId(request) ?? undefined)
+        })
+        return
+      }
+      const campusAdviceLikeMatch = /^\/api\/campus-advice\/(\d+)\/like$/.exec(url.pathname)
+      if (campusAdviceLikeMatch && request.method === 'POST') {
+        const clientId = parseClientId(request)
+        if (!clientId) throw new HttpError(400, '缺少点赞身份标识')
+        const body = await readJson(request)
+        if (typeof body.liked !== 'boolean') throw new HttpError(400, 'liked 必须是布尔值')
+        const result = options.memory.store.setCampusAdviceLike(
+          Number(campusAdviceLikeMatch[1]),
+          clientId,
+          body.liked
+        )
+        if (!result) throw new HttpError(404, '建议不存在')
+        sendJson(response, 200, result)
+        return
+      }
+      if (url.pathname === '/api/campus-advice' && request.method === 'POST') {
+        const body = await readJson(request)
+        if (body.role !== 'senior_female' && body.role !== 'senior_male') {
+          throw new HttpError(400, '请选择学姐或学长身份')
+        }
+        if (body.nickname !== undefined && body.nickname !== null && typeof body.nickname !== 'string') {
+          throw new HttpError(400, '昵称格式无效')
+        }
+        const nickname = typeof body.nickname === 'string' ? body.nickname.trim() : ''
+        if (nickname.length > 20) throw new HttpError(400, '昵称不能超过 20 个字符')
+        if (typeof body.content !== 'string') throw new HttpError(400, '建议内容不能为空')
+        const content = body.content.trim()
+        if (!content) throw new HttpError(400, '建议内容不能为空')
+        if (content.length > 1000) throw new HttpError(400, '建议内容不能超过 1000 个字符')
+        const item = options.memory.store.createCampusAdvice({
+          role: body.role,
+          nickname: nickname || null,
+          content
+        })
+        sendJson(response, 201, { item })
+        return
+      }
       if (url.pathname === '/api/runs/stop' && request.method === 'POST') {
         const stopped = active !== undefined
         active?.controller.abort()
@@ -221,7 +292,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
       }
       await serveStatic(request, response, staticRoot, url.pathname)
     } catch (error) {
-      const status = error instanceof HttpError ? error.status : 500
+      const status = error instanceof HttpError || error instanceof ConnectionError ? error.status : 500
       const message = error instanceof Error ? error.message : '服务器内部错误'
       if (!response.headersSent) {
         sendJson(response, status, { error: message })
@@ -401,6 +472,13 @@ function integerParam(
     throw new HttpError(400, `${name} 参数无效`)
   }
   return value
+}
+
+function parseClientId(request: IncomingMessage): string | null {
+  const raw = request.headers['x-client-id']
+  if (raw === undefined) return null
+  if (Array.isArray(raw) || !/^[A-Za-z0-9_-]{8,64}$/u.test(raw)) throw new HttpError(400, '点赞身份标识无效')
+  return raw
 }
 
 function writeEvent(response: ServerResponse, event: string, data: unknown): void {

@@ -4,6 +4,7 @@ import { loadEnvFile } from 'node:process'
 import { createAnthropicClient, createOpenAIClient } from '../llm/index.js'
 import type { LlmClient } from '../llm/types.js'
 import { MemoryService } from '../memory/index.js'
+import { KnowledgeStore } from '../knowledge/store.js'
 import { createLlmCommandJudge } from '../tools/tool_calling/index.js'
 import { runRepl } from './repl.js'
 import { createCliSession } from './session.js'
@@ -12,6 +13,7 @@ import { renderPrompt } from '../prompt/loader.js'
 
 async function main(): Promise<void> {
   let memory: MemoryService | undefined
+  let knowledge: KnowledgeStore | undefined
 
   try {
     const envPath = resolve('.env')
@@ -34,11 +36,17 @@ async function main(): Promise<void> {
       }
     })
     const memoryService = memory
+    knowledge = new KnowledgeStore()
     const commandJudge = createLlmCommandJudge({ llm })
+    // 后台加载嵌入模型，不阻塞启动；加载失败时检索会退回关键词匹配
+    void knowledge.warmup().catch((error) => {
+      printError('警告：知识库嵌入模型未就绪，暂时按关键词检索', error)
+    })
     await runRepl({
       createSession: (requestApproval) => createCliSession({
         memory: memoryService,
         llm,
+        knowledge,
         requestApproval,
         commandJudge,
         system: renderPrompt('init/default-system', { platform: process.platform }),
@@ -55,6 +63,14 @@ async function main(): Promise<void> {
     printError('启动或运行失败', error)
     process.exitCode = 1
   } finally {
+    if (knowledge) {
+      try {
+        knowledge.close()
+      } catch (error) {
+        printError('关闭校园知识库失败', error)
+        process.exitCode = 1
+      }
+    }
     if (memory) {
       try {
         await memory.close()

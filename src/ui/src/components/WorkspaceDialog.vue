@@ -42,7 +42,8 @@ async function load(path) {
 
 <template>
   <Teleport to="body">
-    <div v-if="open" class="modal-backdrop" @click.self="emit('close')">
+    <Transition name="modal">
+      <div v-if="open" class="modal-backdrop" @click.self="emit('close')">
       <section class="workspace-dialog" role="dialog" aria-modal="true" aria-label="选择工作区">
         <header class="dialog-head">
           <h2>选择工作区</h2>
@@ -65,9 +66,10 @@ async function load(path) {
           <div v-else-if="!directories.length" class="empty">此目录没有可进入的子文件夹</div>
           <template v-else>
             <button
-              v-for="directory in directories"
+              v-for="(directory, index) in directories"
               :key="directory.path"
               class="directory-item"
+              :style="{ '--item-index': Math.min(index, 10) }"
               @click="load(directory.path)">
               <span class="folder-icon" aria-hidden="true"></span>
               <span>{{ directory.name }}</span>
@@ -81,6 +83,7 @@ async function load(path) {
           <button class="primary" :disabled="!currentPath || loading" @click="emit('select', currentPath)">选择此文件夹</button>
         </footer>
       </section>
-    </div>
+      </div>
+    </Transition>
   </Teleport>
 </template>

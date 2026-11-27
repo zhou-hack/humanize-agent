@@ -5,6 +5,7 @@ import { Agent, MAX_TOOL_ROUNDS, type AgentRunOptions, type AgentRunResult } fro
 import type { LlmClient } from '../llm/types.js'
 import { renderPrompt } from '../prompt/loader.js'
 import { createMemoryTools, type MemoryService } from '../memory/index.js'
+import type { KnowledgeSource } from '../knowledge/store.js'
 import { loadBuiltin, type LoadedBuiltin } from '../tools/index.js'
 import {
   createWebSearchTools,
@@ -29,6 +30,7 @@ export interface CliSessionOptions {
   llm: LlmClient
   requestApproval: CommandApprovalHandler
   system?: string
+  knowledge?: KnowledgeSource
   defaultDirectory?: string
   builtin?: LoadedBuiltin
   tavilyApiKey?: string
@@ -179,6 +181,7 @@ async function buildAgent(
     llm: options.llm,
     registry,
     executor: new ToolExecutor(registry),
-    system
+    system,
+    knowledge: options.knowledge
   })
 }

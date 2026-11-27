@@ -9,8 +9,9 @@ import type {
   LlmToolUseBlock
 } from '../llm/types.js'
 import type { MemoryService } from '../memory/index.js'
+import type { KnowledgeSource } from '../knowledge/store.js'
 import { renderPrompt } from '../prompt/loader.js'
-import type { StoredMessage } from '../memory/store.js'
+import type { MemoryStore, StoredMessage } from '../memory/store.js'
 import type { ToolExecutor } from '../tools/tool_calling/executor.js'
 import type { ToolRegistry } from '../tools/tool_calling/registry.js'
 import type { ToolCall, ToolContext, ToolResult } from '../tools/tool_calling/types.js'
@@ -48,6 +49,7 @@ export interface AgentOptions {
   registry: ToolRegistry
   executor: ToolExecutor
   system?: string
+  knowledge?: KnowledgeSource
   timeoutMs?: number
   maxContextChars?: number
 }
@@ -145,6 +147,8 @@ export class Agent {
       const conversation = await this.options.memory.startConversation()
       throwIfAborted(signal)
       await this.prepareConversation(conversation.id)
+      const advisedSystem = withCampusAdvice(this.system, runOptions.text, this.options.memory.store)
+      const runSystem = await withCampusKnowledge(advisedSystem, runOptions.text, this.options.knowledge)
 
       const context: ToolContext = {
         conversationId: conversation.id,
@@ -163,7 +167,7 @@ export class Agent {
         const finalizing = toolRounds >= MAX_TOOL_ROUNDS
         const request: LlmRequest = {
           messages: limitContextMessages(this.messages, this.maxContextChars),
-          system: finalizing ? withToolRoundLimit(this.system) : this.system,
+          system: finalizing ? withToolRoundLimit(runSystem) : runSystem,
           tools: finalizing ? undefined : this.options.registry.list(),
           ...(runOptions.effort !== undefined ? { effort: runOptions.effort } : {}),
           signal
@@ -538,6 +542,76 @@ function composeSystem(base: string | undefined, core: string, recent: string): 
   if (core.trim()) sections.push(renderPrompt('init/memory-core', { content: core.trim() }))
   if (recent.trim()) sections.push(recent.trim())
   return sections.length > 0 ? sections.join('\n\n') : undefined
+}
+
+async function withCampusKnowledge(
+  system: string | undefined,
+  question: string,
+  knowledge: KnowledgeSource | undefined
+): Promise<string | undefined> {
+  if (!knowledge) return system
+  const matches = await knowledge.search(question, 3)
+  if (!matches.length) return system
+
+  const lines: string[] = []
+  let size = 0
+  for (const match of matches) {
+    const truncated = match.content.length > 1200
+    const line = JSON.stringify({
+      entryId: match.entryId,
+      title: match.title,
+      content: truncated ? `${match.content.slice(0, 1200)}…[知识片段已截断]` : match.content
+    })
+    if (size + line.length + 1 > 4000) break
+    lines.push(line)
+    size += line.length + 1
+  }
+  if (!lines.length) return system
+  const section = renderPrompt('init/campus-knowledge', { entries: lines.join('\n') })
+  return system ? `${system}\n\n${section}` : section
+}
+
+function withCampusAdvice(system: string | undefined, question: string, store: MemoryStore): string | undefined {
+  const keywords = extractCampusAdviceKeywords(question)
+  const related = store.searchCampusAdviceByKeywords(keywords, 4)
+  const latest = store.listCampusAdvice(2)
+  const unique = new Map<number, (typeof related)[number]>()
+  for (const item of [...related, ...latest]) unique.set(item.id, item)
+  if (!unique.size) return system
+
+  const lines: string[] = []
+  let size = 0
+  for (const item of unique.values()) {
+    const line = JSON.stringify({
+      id: item.id,
+      role: item.role,
+      nickname: item.nickname,
+      createdAt: item.createdAt,
+      content: item.content.slice(0, 600)
+    })
+    if (size + line.length + 1 > 4000) break
+    lines.push(line)
+    size += line.length + 1
+  }
+  if (!lines.length) return system
+  const section = renderPrompt('init/campus-advice', { entries: lines.join('\n') })
+  return system ? `${system}\n\n${section}` : section
+}
+
+function extractCampusAdviceKeywords(question: string): string[] {
+  const stopWords = new Set(['可以', '怎么', '什么', '一下', '我们', '你们', '他们', '这个', '那个', '如何', '请问', '需要', 'the', 'and', 'for'])
+  const keywords: string[] = []
+  const seen = new Set<string>()
+  const segmenter = new Intl.Segmenter('zh-CN', { granularity: 'word' })
+  for (const part of segmenter.segment(question.slice(0, 256))) {
+    const word = part.segment.trim()
+    const normalized = word.toLowerCase()
+    if (!part.isWordLike || word.length < 2 || stopWords.has(normalized) || seen.has(normalized)) continue
+    seen.add(normalized)
+    keywords.push(word)
+    if (keywords.length === 6) break
+  }
+  return keywords
 }
 
 function withToolRoundLimit(system: string | undefined): string {

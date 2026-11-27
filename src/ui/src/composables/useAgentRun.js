@@ -1,4 +1,4 @@
-import { ref, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { getState, postJson, streamAgentRun } from '../api'
 
 let seq = 0
@@ -37,8 +37,27 @@ export function useAgentRun() {
   })
 
   let activeController = null
+  let stateTimer = null
+  let runStarted = false
   let streamingEl = null
   let thinkingEl = null
+
+  // 本页没有发起、但后端仍在执行的任务（例如另一个标签页发起的）需要轮询才能知道何时结束。
+  function trackRemoteRun() {
+    clearTimeout(stateTimer)
+    if (!running.value || activeController) return
+    stateTimer = setTimeout(async () => {
+      try {
+        applyState(await getState())
+        if (!running.value) status.value = '待命'
+      } catch {
+        // 暂时连不上后端时保留当前状态，下一轮再同步
+      }
+      trackRemoteRun()
+    }, 2000)
+  }
+
+  onBeforeUnmount(() => clearTimeout(stateTimer))
 
   function endThinking() {
     if (thinkingEl) thinkingEl.streaming = false
@@ -48,6 +67,7 @@ export function useAgentRun() {
   function dispatch(ev) {
     switch (ev.type) {
       case 'run_start':
+        runStarted = true
         running.value = true
         status.value = '执行中'
         break
@@ -121,6 +141,7 @@ export function useAgentRun() {
   async function initialize() {
     applyState(await getState())
     status.value = running.value ? '执行中' : '待命'
+    trackRemoteRun()
   }
 
   async function setMode(next) {
@@ -133,15 +154,17 @@ export function useAgentRun() {
     }
   }
 
-  async function run(text) {
+  async function run(text, options = {}) {
     if (!text?.trim() || running.value || newChatBusy.value) return
     const runEffort = effort.value === 'ultra' ? 'max' : effort.value
     steps.value = []
     streamingEl = null
     thinkingEl = null
+    runStarted = false
+    clearTimeout(stateTimer)
     running.value = true
     status.value = '执行中'
-    msgs.value.push({ id: uid(), kind: 'user', text: text.trim() })
+    msgs.value.push({ id: uid(), kind: 'user', text: options.displayText ?? text.trim() })
     activeController = new AbortController()
 
     try {
@@ -160,6 +183,7 @@ export function useAgentRun() {
       activeController = null
       running.value = false
     }
+    return runStarted
   }
 
   async function stop() {

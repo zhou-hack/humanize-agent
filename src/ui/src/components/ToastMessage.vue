@@ -4,6 +4,9 @@ defineProps({ text: String })
 
 <template>
   <Transition name="toast">
-    <div class="toast" v-if="text">{{ text }}</div>
+    <div class="toast" v-if="text" role="status">
+      <span class="toast-orb" aria-hidden="true"></span>
+      <span>{{ text }}</span>
+    </div>
   </Transition>
 </template>

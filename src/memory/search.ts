@@ -46,7 +46,7 @@ export interface ConversationMessagePage {
 }
 
 export function searchMemory(store: MemoryStore, query: string, page = 0): MemorySearchResult {
-  const normalized = query.trim()
+  const normalized = query.replaceAll('\u0000', '').trim()
   if (!normalized) {
     throw new ToolError('invalid_args', '检索关键词不能为空')
   }
@@ -80,9 +80,11 @@ export function searchMemory(store: MemoryStore, query: string, page = 0): Memor
 
 export function listMemory(store: MemoryStore, before?: string, now = Date.now()): MemoryListResult {
   const beforeDate = parseLocalDate(before ?? formatLocalDate(now))
+  // 未给截止日期时表示“最近 7 天”，区间上界要包含当天
+  const until = beforeDate.getTime() + (before === undefined ? 24 * 60 * 60 * 1000 : 0)
   const fromDate = new Date(beforeDate)
   fromDate.setDate(fromDate.getDate() - 7)
-  const conversations = store.listConversationIndexes(fromDate.getTime(), beforeDate.getTime())
+  const conversations = store.listConversationIndexes(fromDate.getTime(), until)
   const nextBefore = store.hasConversationIndexBefore(fromDate.getTime())
     ? formatLocalDate(fromDate.getTime())
     : null
@@ -170,7 +172,7 @@ function truncate(text: string, maxChars: number): string {
 }
 
 function assertNonNegativeInteger(value: number, name: string): void {
-  if (!Number.isInteger(value) || value < 0) {
+  if (!Number.isSafeInteger(value) || value < 0) {
     throw new ToolError('invalid_args', `${name} 必须是非负整数`)
   }
 }

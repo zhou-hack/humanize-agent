@@ -1,6 +1,7 @@
 <script setup>
 import { ref, watch } from 'vue'
 import { getHistory, getHistoryMessages } from '../api'
+import { stripSkillPrompt } from '../skillPrompts'
 import MessageItem from './MessageItem.vue'
 
 const props = defineProps({ open: Boolean })
@@ -84,11 +85,23 @@ async function loadMessages(append) {
   try {
     const data = await getHistoryMessages(conversation.id, offset)
     if (id !== messagesRequestId || selected.value?.id !== conversation.id) return
-    const page = data.messages.map((message, index) => ({
-      id: `${conversation.id}-${offset + index}`,
-      kind: message.role === 'user' ? 'user' : message.role === 'assistant' ? 'agent' : 'chip',
-      text: message.text
-    }))
+    const page = data.messages.flatMap((message, index) => {
+      const id = `${conversation.id}-${offset + index}`
+      // 工具记录只显示工具名，与当前对话里的显示保持一致
+      if (message.role === 'tool') {
+        const name = /^\[工具 ([^\]]+)\]/.exec(message.text)?.[1]
+        return name ? [{ id, kind: 'chip', text: `调用 ${name}` }] : []
+      }
+      const text = stripSkillPrompt(message.text)
+      // 只包含工具调用或内部触发提示、没有实际内容的记录不单独显示
+      if (!text.trim()) return []
+      return [{
+        id,
+        kind: message.role === 'user' ? 'user' : 'agent',
+        text,
+        createdAt: message.created_at
+      }]
+    })
     messages.value = append ? [...messages.value, ...page] : page
     messagesOffset.value = offset + data.messages.length
     messagesHasMore.value = data.has_more
@@ -112,7 +125,8 @@ function formatTime(timestamp) {
 
 <template>
   <Teleport to="body">
-    <div v-if="open" class="modal-backdrop" @click.self="emit('close')">
+    <Transition name="modal">
+      <div v-if="open" class="modal-backdrop" @click.self="emit('close')">
       <section class="workspace-dialog history-dialog" role="dialog" aria-modal="true" aria-label="只读历史对话">
         <header class="dialog-head">
           <h2>历史对话</h2>
@@ -129,9 +143,10 @@ function formatTime(timestamp) {
             <div v-if="listLoading && !conversations.length" class="empty">正在读取历史对话</div>
             <div v-else-if="!conversations.length && !listError" class="empty">还没有已归档的对话</div>
             <button
-              v-for="conversation in conversations"
+              v-for="(conversation, index) in conversations"
               :key="conversation.id"
               class="history-conversation"
+              :style="{ '--item-index': Math.min(index, 10) }"
               :class="{ selected: selected?.id === conversation.id }"
               @click="selectConversation(conversation)">
               <strong>{{ conversation.title || '未命名对话' }}</strong>
@@ -178,6 +193,7 @@ function formatTime(timestamp) {
           </section>
         </div>
       </section>
-    </div>
+      </div>
+    </Transition>
   </Teleport>
 </template>

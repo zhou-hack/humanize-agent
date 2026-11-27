@@ -1,0 +1,12 @@
+[project]
+name = "cet-sprint-coach-engine"
+version = "1.8.0"
+description = "Local engine for 青岸计划·四六级英语考试冲刺教练"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+  "fsrs==6.3.2",
+  "pypdf>=6,<7",
+]
+
+[tool.uv]
+package = false

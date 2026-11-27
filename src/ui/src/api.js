@@ -3,6 +3,19 @@ export async function getState() {
   return expectJson(response)
 }
 
+export async function getConnection() {
+  const response = await fetch('/api/connection')
+  return expectJson(response)
+}
+
+export async function fetchConnectionModels(config) {
+  return postJson('/api/connection/models', config)
+}
+
+export async function saveConnection(config) {
+  return postJson('/api/connection', config)
+}
+
 export async function getDirectories(path) {
   const response = await fetch(`/api/directories?path=${encodeURIComponent(path)}`)
   return expectJson(response)
@@ -25,10 +38,44 @@ export async function getHistoryMessages(id, offset = 0) {
   return expectJson(response)
 }
 
-export async function postJson(path, body = {}) {
+const CLIENT_ID_STORAGE_KEY = 'humanize-client-id'
+
+// 各浏览器各自的匿名身份，用于让每个人对同一条建议只能点一次赞。
+export function getClientId() {
+  try {
+    const stored = localStorage.getItem(CLIENT_ID_STORAGE_KEY)
+    if (stored) return stored
+    const created = crypto.randomUUID()
+    localStorage.setItem(CLIENT_ID_STORAGE_KEY, created)
+    return created
+  } catch {
+    return crypto.randomUUID()
+  }
+}
+
+function clientIdHeaders() {
+  return { 'X-Client-Id': getClientId() }
+}
+
+export async function getCampusAdvice(sort = 'latest') {
+  const response = await fetch(`/api/campus-advice?sort=${encodeURIComponent(sort)}`, {
+    headers: clientIdHeaders()
+  })
+  return expectJson(response)
+}
+
+export async function likeCampusAdvice(id, liked) {
+  return postJson(`/api/campus-advice/${id}/like`, { liked }, clientIdHeaders())
+}
+
+export async function createCampusAdvice(input) {
+  return postJson('/api/campus-advice', input)
+}
+
+export async function postJson(path, body = {}, headers = {}) {
   const response = await fetch(path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...headers },
     body: JSON.stringify(body)
   })
   return expectJson(response)

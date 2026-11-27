@@ -18,6 +18,9 @@ build/
 *.db-shm
 src/data/memory/MEMORY.md
 
+# 知识库检索用的嵌入模型（首次运行时自动下载，约 50 MB）
+furuan_vartixDB/models/
+
 # 多媒体临时文件
 src/data/multimedia/*/temp/
 src/data/multimedia/stickers/
@@ -26,9 +29,15 @@ src/data/multimedia/stickers/
 *.log
 logs/
 
+# 本地临时文件
+.tmp/
+.report/
+
 # 系统与编辑器
 .DS_Store
 Thumbs.db
+__pycache__/
+*.pyc
 .idea/
 .vscode/
 .trae/
