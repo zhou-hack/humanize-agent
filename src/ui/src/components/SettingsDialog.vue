@@ -227,6 +227,7 @@ const probeLine = computed(() => {
             <b>不可用</b>
             <span>{{ probeResult.error.message }}<template v-if="probeResult.error.status">（HTTP {{ probeResult.error.status }}）</template></span>
             <span v-if="probeResult.error.hint">{{ probeResult.error.hint }}</span>
+            <pre v-if="probeResult.error.detail" class="sys-detail">{{ probeResult.error.detail }}</pre>
           </div>
           <div v-if="error" class="q-err">{{ error }}</div>
           <div v-if="running" class="field-h">任务运行中，暂不可修改。</div>

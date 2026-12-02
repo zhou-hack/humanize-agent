@@ -160,7 +160,7 @@ export function useAgentRun() {
       }
 
       case 'run_end':
-        finishRun(ev.status, ev.message)
+        finishRun(ev.status, ev.message, ev.detail)
         if (ev.usage) tokens.value += ev.usage.inputTokens + ev.usage.outputTokens
         if (ev.truncated) msgs.value.push({ id: uid(), kind: 'system', text: '回答可能被截断' })
         break
@@ -284,7 +284,7 @@ export function useAgentRun() {
     running.value = state.running
   }
 
-  function finishRun(result, message) {
+  function finishRun(result, message, detail) {
     running.value = false
     status.value = result === 'done' ? '完成' : result === 'aborted' ? '已中止' : '错误'
     streamingEl = null
@@ -300,7 +300,7 @@ export function useAgentRun() {
       }
     })
     if (result === 'aborted') msgs.value.push({ id: uid(), kind: 'system', text: '对话已中止' })
-    if (result === 'error') msgs.value.push({ id: uid(), kind: 'system', text: message || '执行失败' })
+    if (result === 'error') msgs.value.push({ id: uid(), kind: 'system', text: message || '执行失败', detail })
   }
 
   function resetLocal() {

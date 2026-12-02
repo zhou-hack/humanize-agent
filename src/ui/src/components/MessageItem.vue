@@ -71,6 +71,9 @@ function copyText(text) {
       @answer="answers => emit('answer', msg.callId, answers)"
       @dismiss="emit('answer', msg.callId, null)" />
 
-    <div v-else class="msg-sys">{{ msg.text }}</div>
+    <div v-else class="msg-sys">
+      {{ msg.text }}
+      <pre v-if="msg.detail" class="sys-detail">{{ msg.detail }}</pre>
+    </div>
   </div>
 </template>
