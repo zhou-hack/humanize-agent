@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, reactive, ref, watch } from 'vue'
-import { getLlmSettings, saveLlmSettings } from '../api'
+import { getLlmSettings, probeLlmSettings, saveLlmSettings } from '../api'
 
 const props = defineProps({ open: Boolean, running: Boolean, firstRun: Boolean })
 const emit = defineEmits(['close', 'saved'])
@@ -39,6 +39,8 @@ function toggleUnlimited() {
 const info = ref(null)
 const loading = ref(false)
 const saving = ref(false)
+const probing = ref(false)
+const probeResult = ref(null)
 const error = ref('')
 const modelInput = ref(null)
 
@@ -49,6 +51,10 @@ const keyPlaceholder = computed(() => {
   return form.provider === 'openai' ? 'sk-…' : 'sk-ant-…'
 })
 const canSave = computed(() => !props.running && !saving.value && !loading.value && form.model.trim().length > 0)
+const canProbe = computed(() => !props.running && !probing.value && !saving.value && !loading.value && form.model.trim().length > 0)
+
+// 改动表单后，上一次的探测结果就不再适用
+watch(form, () => { probeResult.value = null })
 
 watch(() => props.open, async (open) => {
   if (!open) return
@@ -79,11 +85,7 @@ async function save() {
   saving.value = true
   error.value = ''
   try {
-    const view = await saveLlmSettings({
-      ...form,
-      maxTokens: form.maxTokens === null ? null : Number(form.maxTokens),
-      contextTokens: Number(form.contextTokens)
-    })
+    const view = await saveLlmSettings(payload())
     info.value = view
     emit('saved', view)
     emit('close')
@@ -93,6 +95,40 @@ async function save() {
     saving.value = false
   }
 }
+
+function payload() {
+  return {
+    ...form,
+    maxTokens: form.maxTokens === null ? null : Number(form.maxTokens),
+    contextTokens: Number(form.contextTokens)
+  }
+}
+
+// 用当前表单（未保存）发一条极小请求；API Key 留空则用已保存的。
+async function probe() {
+  if (!canProbe.value) return
+  probing.value = true
+  error.value = ''
+  probeResult.value = null
+  try {
+    probeResult.value = await probeLlmSettings(payload())
+  } catch (err) {
+    error.value = err.message
+  } finally {
+    probing.value = false
+  }
+}
+
+const seconds = (ms) => `${(ms / 1000).toFixed(1)}s`
+const probeLine = computed(() => {
+  const r = probeResult.value
+  if (!r?.ok) return ''
+  const parts = [`总耗时 ${seconds(r.latencyMs)}`]
+  if (r.firstTokenMs !== null) parts.unshift(`首字 ${seconds(r.firstTokenMs)}`)
+  parts.push(r.thinking.seen ? `返回思考（${r.thinking.chars} 字）` : '未返回思考')
+  if (r.usage) parts.push(`${r.usage.inputTokens} 入 / ${r.usage.outputTokens} 出 token`)
+  return parts.join(' · ')
+})
 </script>
 
 <template>
@@ -179,10 +215,23 @@ async function save() {
             </div>
           </div>
 
+          <div v-if="probing" class="probe">正在测试…</div>
+          <div v-else-if="probeResult?.ok" class="probe ok">
+            <b>可用</b>
+            <span v-if="probeResult.model">{{ probeResult.model }}</span>
+            <span>{{ probeLine }}</span>
+            <span v-if="probeResult.reply">回复：{{ probeResult.reply }}</span>
+          </div>
+          <div v-else-if="probeResult" class="probe err">
+            <b>不可用</b>
+            <span>{{ probeResult.error.message }}<template v-if="probeResult.error.status">（HTTP {{ probeResult.error.status }}）</template></span>
+            <span v-if="probeResult.error.hint">{{ probeResult.error.hint }}</span>
+          </div>
           <div v-if="error" class="q-err">{{ error }}</div>
           <div v-if="running" class="field-h">任务运行中，暂不可修改。</div>
 
           <footer class="dlg-foot">
+            <button type="button" class="btn probe-btn" :disabled="!canProbe" @click="probe">{{ probing ? '测试中…' : '测试连接' }}</button>
             <button type="button" class="btn" @click="emit('close')">取消</button>
             <button type="submit" class="btn pri" :disabled="!canSave">{{ saving ? '正在保存…' : '保存并生效' }}</button>
           </footer>

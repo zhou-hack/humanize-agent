@@ -338,6 +338,11 @@ pre{margin:0}
 .fade-enter-active,.fade-leave-active{transition:opacity .18s}
 .fade-enter-from,.fade-leave-to{opacity:0}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:28px;background:var(--text);color:var(--bg);padding:8px 14px;border-radius:10px;font-size:13px;z-index:70}
+.dlg-foot .probe-btn{margin-right:auto}
+.probe{display:flex;flex-direction:column;gap:2px;margin-top:12px;padding:9px 12px;border-radius:10px;background:var(--hover);font-size:12.5px;line-height:1.5;color:var(--muted);word-break:break-word}
+.probe b{font-weight:600}
+.probe.ok{background:var(--ok-soft);color:var(--ok)}
+.probe.err{color:var(--err)}
 .toast-enter-from,.toast-leave-to{opacity:0;transform:translate(-50%,10px)}
 .toast-enter-active{transition:opacity .18s var(--ease-out),transform .3s var(--ease-spring)}
 .toast-leave-active{transition:opacity .18s,transform .18s}

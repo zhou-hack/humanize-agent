@@ -118,3 +118,12 @@ function dispatchBlock(block, onEvent) {
   const payload = JSON.parse(data.join('\n'))
   onEvent({ type, ...payload })
 }
+
+export async function probeLlmSettings(settings) {
+  const response = await fetch('/api/settings/llm/probe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(settings)
+  })
+  return expectJson(response)
+}
