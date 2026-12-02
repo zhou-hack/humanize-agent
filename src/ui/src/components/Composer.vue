@@ -76,7 +76,7 @@ defineExpose({
       ref="input"
       v-model="draft"
       class="box-input"
-      placeholder="描述任务，Agent 会先拆解需求…"
+      placeholder="描述任务…"
       rows="2"
       @keydown.enter="onEnter"></textarea>
 

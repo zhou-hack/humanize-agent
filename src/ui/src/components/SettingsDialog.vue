@@ -6,8 +6,8 @@ const props = defineProps({ open: Boolean, running: Boolean, firstRun: Boolean }
 const emit = defineEmits(['close', 'saved'])
 
 const PROVIDERS = [
-  { id: 'anthropic', label: 'Anthropic', hint: 'Messages 协议' },
-  { id: 'openai', label: 'OpenAI', hint: 'Responses / Chat Completions' }
+  { id: 'anthropic', label: 'Anthropic' },
+  { id: 'openai', label: 'OpenAI' }
 ]
 const MODES = [
   { id: 'responses', label: 'Responses' },
@@ -47,12 +47,6 @@ const keyPlaceholder = computed(() => {
     return `已保存 ${info.value.apiKeyHint}，留空则保持不变`
   }
   return form.provider === 'openai' ? 'sk-…' : 'sk-ant-…'
-})
-const sourceText = computed(() => {
-  if (!info.value?.configured) return '尚未配置，保存后立即生效。'
-  return info.value.source === 'env'
-    ? '当前使用 .env 中的配置；保存后将改用此处的设置（写入本机文件）。'
-    : '当前使用此处保存的设置。'
 })
 const canSave = computed(() => !props.running && !saving.value && !loading.value && form.model.trim().length > 0)
 
@@ -112,9 +106,7 @@ async function save() {
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
             </button>
           </header>
-          <p class="dlg-note" :class="{ warn: firstRun && !info?.configured }">
-            {{ firstRun && !info?.configured ? '还没有可用的模型，请先完成配置。' : sourceText }}
-          </p>
+          <p v-if="firstRun && !info?.configured" class="dlg-note warn">请先配置模型。</p>
 
           <div class="field">
             <span class="field-l">协议</span>
@@ -125,7 +117,7 @@ async function save() {
                 type="button"
                 :class="{ on: form.provider === p.id }"
                 @click="form.provider = p.id">
-                {{ p.label }}<small>{{ p.hint }}</small>
+                {{ p.label }}
               </button>
             </div>
           </div>
@@ -136,14 +128,13 @@ async function save() {
           </label>
 
           <label class="field">
-            <span class="field-l">Base URL <em>可选，留空使用官方地址</em></span>
-            <input v-model="form.baseUrl" class="tx" placeholder="https://api.example.com/v1" autocomplete="off">
+            <span class="field-l">Base URL</span>
+            <input v-model="form.baseUrl" class="tx" placeholder="默认官方地址" autocomplete="off">
           </label>
 
           <label class="field">
             <span class="field-l">API Key</span>
             <input v-model="form.apiKey" class="tx" type="password" :placeholder="keyPlaceholder" autocomplete="new-password">
-            <span class="field-h">只保存在本机文件中，页面不会回显完整 Key。</span>
           </label>
 
           <div v-if="form.provider === 'openai'" class="field">
@@ -169,11 +160,11 @@ async function save() {
                 :placeholder="unlimited ? '不限制' : ''">
               <button type="button" class="pchip" :class="{ on: unlimited }" @click="toggleUnlimited">不限制</button>
             </div>
-            <span v-if="unlimited && form.provider === 'anthropic'" class="field-h">Anthropic 接口必须带上限，不限制时按 64000 发送。</span>
+            <span v-if="unlimited && form.provider === 'anthropic'" class="field-h">Anthropic 按 64000 发送</span>
           </div>
 
           <div class="field">
-            <span class="field-l">上下文长度 <em>token</em></span>
+            <span class="field-l">上下文长度</span>
             <input v-model="form.contextTokens" class="tx" type="number" min="8000" max="10000000" step="1000">
             <div class="presets">
               <button
@@ -186,11 +177,10 @@ async function save() {
                 {{ p.label }}
               </button>
             </div>
-            <span class="field-h">用量达到 95% 时，自动把较早的对话压缩成摘要后继续。</span>
           </div>
 
           <div v-if="error" class="q-err">{{ error }}</div>
-          <div v-if="running" class="field-h">任务运行期间不能修改，请等待完成或先中止。</div>
+          <div v-if="running" class="field-h">任务运行中，暂不可修改。</div>
 
           <footer class="dlg-foot">
             <button type="button" class="btn" @click="emit('close')">取消</button>

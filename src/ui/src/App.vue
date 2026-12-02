@@ -20,7 +20,7 @@ const history = useHistory()
 const { toggleTheme } = useTheme()
 const { text: toastText, show: showToast } = useToast()
 
-const sideClosed = ref(false)
+const sideClosed = ref(window.matchMedia('(max-width:860px)').matches)
 const traceOpen = ref(false)
 const searchOpen = ref(false)
 const settingsOpen = ref(false)
