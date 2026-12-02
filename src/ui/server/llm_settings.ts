@@ -14,7 +14,10 @@ export interface LlmSettings {
   baseUrl: string
   apiKey: string
   apiMode: LlmApiMode
-  maxTokens: number
+  /** null 表示不限制输出长度。 */
+  maxTokens: number | null
+  /** 模型上下文窗口（token），用量达 95% 时自动压缩较早的对话。 */
+  contextTokens: number
 }
 
 export interface LlmSettingsView {
@@ -24,15 +27,19 @@ export interface LlmSettingsView {
   model: string
   baseUrl: string
   apiMode: LlmApiMode
-  maxTokens: number
+  maxTokens: number | null
+  contextTokens: number
   /** 只回传末 4 位，完整 Key 永远不离开服务端。 */
   apiKeyHint: string | null
 }
 
 export class SettingsError extends Error {}
 
+export const DEFAULT_CONTEXT_TOKENS = 272_000
 const DEFAULT_MAX_TOKENS = 4096
 const MAX_TOKENS_LIMIT = 1_000_000
+const CONTEXT_TOKENS_MIN = 8_000
+const CONTEXT_TOKENS_MAX = 10_000_000
 
 export function buildClient(settings: LlmSettings): LlmClient {
   // 显式传入全部字段，避免回退到环境变量造成混用。
@@ -62,13 +69,17 @@ export function settingsFromEnv(env: NodeJS.ProcessEnv): LlmSettings | null {
   const apiKey = env[`${prefix}_API_KEY`]
   if (!model || !apiKey) return null
   const maxTokens = Number(env[`${prefix}_MAX_TOKENS`] ?? DEFAULT_MAX_TOKENS)
+  const contextTokens = Number(env.LLM_CONTEXT_TOKENS ?? DEFAULT_CONTEXT_TOKENS)
   return {
     provider,
     model,
     apiKey,
     baseUrl: env[`${prefix}_BASE_URL`] ?? '',
     apiMode: env.OPENAI_API_MODE === 'chat_completions' ? 'chat_completions' : 'responses',
-    maxTokens: Number.isInteger(maxTokens) && maxTokens > 0 ? maxTokens : DEFAULT_MAX_TOKENS
+    maxTokens: Number.isInteger(maxTokens) && maxTokens > 0 ? maxTokens : DEFAULT_MAX_TOKENS,
+    contextTokens: Number.isInteger(contextTokens) && contextTokens >= CONTEXT_TOKENS_MIN
+      ? contextTokens
+      : DEFAULT_CONTEXT_TOKENS
   }
 }
 
@@ -100,18 +111,30 @@ export function parseSettingsUpdate(body: Record<string, unknown>, existing: Llm
   if (!apiKey) throw new SettingsError('请填写 API Key（切换协议后需要重新填写）')
 
   const apiMode = body.apiMode === 'chat_completions' ? 'chat_completions' : 'responses'
-  const maxTokens = body.maxTokens === undefined || body.maxTokens === '' ? DEFAULT_MAX_TOKENS : Number(body.maxTokens)
-  if (!Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > MAX_TOKENS_LIMIT) {
-    throw new SettingsError(`最大输出 token 需为 1-${MAX_TOKENS_LIMIT} 的整数`)
+  // null 或 'unlimited' 表示不限制输出长度；缺省沿用默认值。
+  let maxTokens: number | null
+  if (body.maxTokens === null || body.maxTokens === 'unlimited') {
+    maxTokens = null
+  } else {
+    maxTokens = body.maxTokens === undefined || body.maxTokens === '' ? DEFAULT_MAX_TOKENS : Number(body.maxTokens)
+    if (!Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > MAX_TOKENS_LIMIT) {
+      throw new SettingsError(`最大输出 token 需为 1-${MAX_TOKENS_LIMIT} 的整数，或选择不限制`)
+    }
   }
-  return { provider, model, baseUrl, apiKey, apiMode, maxTokens }
+  const contextTokens = body.contextTokens === undefined || body.contextTokens === ''
+    ? DEFAULT_CONTEXT_TOKENS
+    : Number(body.contextTokens)
+  if (!Number.isInteger(contextTokens) || contextTokens < CONTEXT_TOKENS_MIN || contextTokens > CONTEXT_TOKENS_MAX) {
+    throw new SettingsError(`上下文长度需为 ${CONTEXT_TOKENS_MIN}-${CONTEXT_TOKENS_MAX} 的整数 token`)
+  }
+  return { provider, model, baseUrl, apiKey, apiMode, maxTokens, contextTokens }
 }
 
 export function toView(settings: LlmSettings | null, source: LlmSettingsView['source']): LlmSettingsView {
   if (!settings) {
     return {
       configured: false, source: 'none', provider: 'anthropic', model: '', baseUrl: '',
-      apiMode: 'responses', maxTokens: DEFAULT_MAX_TOKENS, apiKeyHint: null
+      apiMode: 'responses', maxTokens: DEFAULT_MAX_TOKENS, contextTokens: DEFAULT_CONTEXT_TOKENS, apiKeyHint: null
     }
   }
   return {
@@ -122,6 +145,7 @@ export function toView(settings: LlmSettings | null, source: LlmSettingsView['so
     baseUrl: settings.baseUrl,
     apiMode: settings.apiMode,
     maxTokens: settings.maxTokens,
+    contextTokens: settings.contextTokens,
     apiKeyHint: settings.apiKey.length > 4 ? `••••${settings.apiKey.slice(-4)}` : '••••'
   }
 }
@@ -152,6 +176,11 @@ export class LlmConfig {
 
   view(): LlmSettingsView {
     return toView(this.settings, this.source)
+  }
+
+  /** 当前上下文窗口（token），供 Agent 在每次运行时读取。 */
+  contextTokens(): number {
+    return this.settings?.contextTokens ?? DEFAULT_CONTEXT_TOKENS
   }
 
   async update(body: Record<string, unknown>): Promise<LlmSettingsView> {

@@ -21,7 +21,8 @@ export interface OpenAIClientOptions {
   apiKey?: string
   baseURL?: string
   model?: string
-  maxTokens?: number
+  /** null 表示不限制输出长度（不向接口发送上限）。 */
+  maxTokens?: number | null
   apiMode?: OpenAIApiMode
   envPath?: string | false
   client?: OpenAI
@@ -31,7 +32,7 @@ export class OpenAILlmClient implements LlmClient {
   constructor(
     private readonly client: OpenAI,
     private readonly defaultModel: string,
-    private readonly defaultMaxTokens: number
+    private readonly defaultMaxTokens: number | null
   ) {}
 
   async complete(request: LlmRequest): Promise<LlmResponse> {
@@ -72,14 +73,14 @@ export class OpenAILlmClient implements LlmClient {
 
   private createParams(request: LlmRequest): ResponseCreateParamsNonStreaming {
     const maxTokens = request.maxTokens ?? this.defaultMaxTokens
-    if (!Number.isInteger(maxTokens) || maxTokens < 1) {
+    if (maxTokens !== null && (!Number.isInteger(maxTokens) || maxTokens < 1)) {
       throw new OpenAIClientError('config', 'maxTokens 必须是正整数', false)
     }
 
     return {
       model: request.model ?? this.defaultModel,
       input: toResponseInput(request.messages),
-      max_output_tokens: maxTokens,
+      ...(maxTokens !== null ? { max_output_tokens: maxTokens } : {}),
       ...(request.system !== undefined ? { instructions: request.system } : {}),
       ...(request.tools && request.tools.length > 0
         ? { tools: request.tools.map((tool): FunctionTool => ({
@@ -103,8 +104,8 @@ export function createOpenAIClient(options: OpenAIClientOptions = {}): LlmClient
   if (!model) {
     throw new OpenAIClientError('config', '缺少 OPENAI_MODEL 配置', false)
   }
-  const maxTokens = options.maxTokens ?? readMaxTokens()
-  if (!Number.isInteger(maxTokens) || maxTokens < 1) {
+  const maxTokens = options.maxTokens === undefined ? readMaxTokens() : options.maxTokens
+  if (maxTokens !== null && (!Number.isInteger(maxTokens) || maxTokens < 1)) {
     throw new OpenAIClientError('config', 'OPENAI_MAX_TOKENS 必须是正整数', false)
   }
 

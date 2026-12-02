@@ -18,12 +18,14 @@ import type {
 import type { LlmClient, LlmOutputBlock, LlmRequest, LlmResponse } from '../types.js'
 
 const DEFAULT_MAX_TOKENS = 4096
+const ANTHROPIC_UNLIMITED_MAX_TOKENS = 64_000
 
 export interface AnthropicClientOptions {
   apiKey?: string
   baseURL?: string
   model?: string
-  maxTokens?: number
+  /** null 表示不限制；Anthropic 接口必须带上限，此时使用较大的固定值。 */
+  maxTokens?: number | null
   envPath?: string | false
   client?: Anthropic
 }
@@ -56,7 +58,7 @@ export class AnthropicLlmClient implements LlmClient {
   constructor(
     private readonly client: Anthropic,
     private readonly defaultModel: string,
-    private readonly defaultMaxTokens: number
+    private readonly defaultMaxTokens: number | null
   ) {}
 
   async complete(request: LlmRequest): Promise<LlmResponse> {
@@ -88,7 +90,7 @@ export class AnthropicLlmClient implements LlmClient {
   }
 
   private createParams(request: LlmRequest): MessageCreateParamsNonStreaming {
-    const maxTokens = request.maxTokens ?? this.defaultMaxTokens
+    const maxTokens = request.maxTokens ?? this.defaultMaxTokens ?? ANTHROPIC_UNLIMITED_MAX_TOKENS
     if (!Number.isInteger(maxTokens) || maxTokens < 1) {
       throw new AnthropicClientError('config', 'maxTokens 必须是正整数', false)
     }
@@ -117,8 +119,8 @@ export function createAnthropicClient(options: AnthropicClientOptions = {}): Ant
   if (!model) {
     throw new AnthropicClientError('config', '缺少 ANTHROPIC_MODEL 配置', false)
   }
-  const maxTokens = options.maxTokens ?? readMaxTokens()
-  if (!Number.isInteger(maxTokens) || maxTokens < 1) {
+  const maxTokens = options.maxTokens === undefined ? readMaxTokens() : options.maxTokens
+  if (maxTokens !== null && (!Number.isInteger(maxTokens) || maxTokens < 1)) {
     throw new AnthropicClientError('config', 'ANTHROPIC_MAX_TOKENS 必须是正整数', false)
   }
 

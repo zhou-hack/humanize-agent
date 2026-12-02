@@ -16,7 +16,9 @@ const PROMPT_FILES = {
   'session/current-time': 'session.md#current-time',
   'session/permission-notice': 'session.md#permission-notice',
   'session/tool-round-limit': 'session.md#tool-round-limit',
+  'session/context-summary': 'session.md#context-summary',
   'task/summarize': 'task/summarize.md',
+  'task/compact': 'task/compact.md',
   'task/command-judge': 'task/command-judge.md'
 } as const
 

@@ -12,7 +12,7 @@ export class OpenAIChatCompletionsLlmClient implements LlmClient {
   constructor(
     private readonly client: OpenAI,
     private readonly defaultModel: string,
-    private readonly defaultMaxTokens: number
+    private readonly defaultMaxTokens: number | null
   ) {}
 
   async complete(request: LlmRequest): Promise<LlmResponse> {
@@ -46,14 +46,14 @@ export class OpenAIChatCompletionsLlmClient implements LlmClient {
 
   private createParams(request: LlmRequest): ChatCompletionCreateParamsNonStreaming {
     const maxTokens = request.maxTokens ?? this.defaultMaxTokens
-    if (!Number.isInteger(maxTokens) || maxTokens < 1) {
+    if (maxTokens !== null && (!Number.isInteger(maxTokens) || maxTokens < 1)) {
       throw new OpenAIClientError('config', 'maxTokens 必须是正整数', false)
     }
 
     return {
       model: request.model ?? this.defaultModel,
       messages: toChatMessages(request),
-      max_completion_tokens: maxTokens,
+      ...(maxTokens !== null ? { max_completion_tokens: maxTokens } : {}),
       ...(request.tools && request.tools.length > 0
         ? { tools: request.tools.map((tool): ChatCompletionTool => ({
             type: 'function',

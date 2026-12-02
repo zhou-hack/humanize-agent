@@ -198,6 +198,14 @@ export async function runRepl(options: ReplOptions): Promise<void> {
       }
       const onEvent = (event: AgentEvent): void => {
         if (event.type === 'thinking_delta') return
+        if (event.type === 'context_compacting') {
+          writeTool('上下文接近上限，正在压缩较早的对话…')
+          return
+        }
+        if (event.type === 'context_compacted') {
+          writeTool(`上下文已压缩（约 ${event.before} → ${event.after} tokens）`)
+          return
+        }
         if (event.type === 'text_delta') {
           if (!textOpen) {
             output.write('助手: ')

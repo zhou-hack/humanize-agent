@@ -14,6 +14,16 @@ import type { StoredMessage } from '../memory/store.js'
 import type { ToolExecutor } from '../tools/tool_calling/executor.js'
 import type { ToolRegistry } from '../tools/tool_calling/registry.js'
 import type { ToolCall, ToolContext, ToolResult } from '../tools/tool_calling/types.js'
+import {
+  COMPACT_THRESHOLD,
+  CHARS_PER_TOKEN,
+  KEEP_RECENT_RATIO,
+  estimateTokens,
+  findCompactionSplit,
+  fitTranscript,
+  prependSummary,
+  renderTranscript
+} from './compact.js'
 
 export const DEFAULT_AGENT_TIMEOUT_MS = 120_000
 export const DEFAULT_MAX_CONTEXT_CHARS = 100_000
@@ -41,6 +51,8 @@ export type AgentEvent =
   | { type: 'thinking_delta'; text: string }
   | { type: 'tool_call'; round: number; call: ToolCall }
   | { type: 'tool_result'; round: number; toolUseId: string; result: ToolResult }
+  | { type: 'context_compacting'; percent: number }
+  | { type: 'context_compacted'; before: number; after: number; window: number }
 
 export interface AgentOptions {
   memory: MemoryService
@@ -50,6 +62,8 @@ export interface AgentOptions {
   system?: string
   timeoutMs?: number
   maxContextChars?: number
+  /** 返回模型上下文窗口（token）；用量达 95% 时自动压缩较早的对话。每次运行前读取，可随设置热更新。 */
+  contextTokens?: () => number | undefined
 }
 
 export interface AgentRunOptions {
@@ -82,6 +96,8 @@ export class Agent {
   private messages: LlmMessage[] = []
   private system: string | undefined
   private runQueue: Promise<void> = Promise.resolve()
+  /** 最近一次真实用量对应的消息数，用来估算其后新增内容。 */
+  private usageAnchor: { tokens: number; count: number } | null = null
 
   constructor(private readonly options: AgentOptions) {
     this.timeoutMs = options.timeoutMs ?? DEFAULT_AGENT_TIMEOUT_MS
@@ -161,8 +177,9 @@ export class Agent {
       while (true) {
         throwIfAborted(signal)
         const finalizing = toolRounds >= MAX_TOOL_ROUNDS
+        await this.compactIfNeeded(runOptions.onEvent, signal)
         const request: LlmRequest = {
-          messages: limitContextMessages(this.messages, this.maxContextChars),
+          messages: limitContextMessages(this.messages, this.limitChars()),
           system: finalizing ? withToolRoundLimit(this.system) : this.system,
           tools: finalizing ? undefined : this.options.registry.list(),
           ...(runOptions.effort !== undefined ? { effort: runOptions.effort } : {}),
@@ -172,6 +189,10 @@ export class Agent {
 
         await this.options.memory.recordMessage({ role: 'assistant', content: response.content })
         this.messages.push({ role: 'assistant', content: response.content })
+        this.usageAnchor = {
+          tokens: response.usage.inputTokens + response.usage.outputTokens,
+          count: this.messages.length
+        }
 
         const toolUses = response.content.filter(
           (block): block is LlmToolUseBlock => block.type === 'tool_use'
@@ -285,6 +306,71 @@ export class Agent {
     this.messages = restoreMessages(storedMessages)
     this.system = composeSystem(this.options.system, context.core, context.recent)
     this.conversationId = conversationId
+    this.usageAnchor = null
+  }
+
+  private contextWindow(): number | undefined {
+    const value = this.options.contextTokens?.()
+    return value !== undefined && Number.isFinite(value) && value > 0 ? value : undefined
+  }
+
+  /** 配置了上下文窗口时，硬上限按窗口折算；否则沿用固定字符上限。 */
+  private limitChars(): number {
+    const window = this.contextWindow()
+    return window ? Math.max(1000, Math.floor(window * CHARS_PER_TOKEN)) : this.maxContextChars
+  }
+
+  private currentTokens(): number {
+    const anchor = this.usageAnchor
+    if (anchor) return anchor.tokens + estimateTokens(this.messages.slice(anchor.count))
+    return estimateTokens(this.messages) + Math.ceil((this.system?.length ?? 0) / CHARS_PER_TOKEN)
+  }
+
+  /** 上下文用量达到窗口的 95% 时，把较早的对话压缩成摘要，只保留最近的消息。 */
+  private async compactIfNeeded(
+    onEvent: AgentRunOptions['onEvent'],
+    signal: AbortSignal
+  ): Promise<void> {
+    const window = this.contextWindow()
+    if (!window) return
+    const before = this.currentTokens()
+    if (before < window * COMPACT_THRESHOLD) return
+
+    // 保留预算不超过窗口比例，也不超过现有内容的 40%，确保超阈值时确实有较早内容被压缩。
+    const keepChars = Math.min(
+      Math.floor(window * KEEP_RECENT_RATIO * CHARS_PER_TOKEN),
+      Math.floor(JSON.stringify(this.messages).length * 0.4)
+    )
+    const split = findCompactionSplit(this.messages, keepChars)
+    if (split <= 0) return
+
+    onEvent?.({ type: 'context_compacting', percent: Math.round(before / window * 100) })
+    let summary: string
+    try {
+      const transcript = fitTranscript(
+        renderTranscript(this.messages.slice(0, split)),
+        Math.floor(window * CHARS_PER_TOKEN * 0.6)
+      )
+      const response = await waitFor(this.options.llm.complete({
+        system: renderPrompt('task/compact'),
+        messages: [{ role: 'user', content: transcript }],
+        maxTokens: 4096,
+        signal
+      }), signal)
+      summary = responseText(response).trim()
+    } catch (error) {
+      if (signal.aborted) throw abortError(signal)
+      // 摘要失败时不中断任务，交给硬上限截断兜底。
+      return
+    }
+    if (!summary) return
+
+    this.messages = prependSummary(
+      this.messages.slice(split),
+      renderPrompt('session/context-summary', { summary })
+    )
+    this.usageAnchor = null
+    onEvent?.({ type: 'context_compacted', before, after: this.currentTokens(), window })
   }
 
   private async callLlm(

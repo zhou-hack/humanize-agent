@@ -40,6 +40,7 @@ async function main(): Promise<void> {
         llm,
         requestApproval,
         askUser,
+        contextTokens: () => llmConfig.contextTokens(),
         commandJudge,
         system: renderPrompt('init/default-system', { platform: process.platform }),
         onBuiltinWarning: (message) => {

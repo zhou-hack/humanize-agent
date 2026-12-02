@@ -32,6 +32,8 @@ export interface CliSessionOptions {
   requestApproval: CommandApprovalHandler
   /** 提供后注册 ask_user 工具，让模型可以向用户提问。 */
   askUser?: AskUserHandler
+  /** 返回模型上下文窗口（token），用量达 95% 时自动压缩较早的对话。 */
+  contextTokens?: () => number | undefined
   system?: string
   defaultDirectory?: string
   builtin?: LoadedBuiltin
@@ -187,6 +189,7 @@ async function buildAgent(
     llm: options.llm,
     registry,
     executor: new ToolExecutor(registry),
+    ...(options.contextTokens ? { contextTokens: options.contextTokens } : {}),
     system
   })
 }

@@ -404,6 +404,16 @@ async function runAgent(options: RunAgentOptions): Promise<void> {
           result: event.result
         })
         break
+      case 'context_compacting':
+        options.publish('context_compacting', { percent: event.percent })
+        break
+      case 'context_compacted':
+        options.publish('context_compacted', {
+          before: event.before,
+          after: event.after,
+          window: event.window
+        })
+        break
     }
   }
 
