@@ -13,7 +13,7 @@ import { useToast } from './composables/useToast'
 
 const {
   msgs, steps, tokens, status, running, newChatBusy, effort, model, mode, modeBusy,
-  workspace, defaultWorkspace, liveTitle,
+  workspace, liveTitle,
   initialize, setMode, run, stop, decide, answerQuestion, changeWorkspace, newChatIn
 } = useAgentRun()
 const history = useHistory()
@@ -44,20 +44,6 @@ const title = computed(() => {
 })
 const shownMsgs = computed(() => view.value === 'history' ? history.messages.value : msgs.value)
 
-const workspaces = computed(() => {
-  const seen = new Map()
-  const add = (path, isDefault = false) => {
-    if (!path) return
-    const key = normalize(path)
-    const existing = seen.get(key)
-    if (existing) existing.isDefault ||= isDefault
-    else seen.set(key, { name: baseName(path), path, isDefault })
-  }
-  add(defaultWorkspace.value, true)
-  add(workspace.value)
-  for (const item of history.conversations.value) add(item.workspace)
-  return [...seen.values()]
-})
 
 const groups = computed(() => {
   const map = new Map()
@@ -100,7 +86,6 @@ const composerProps = computed(() => ({
   mode: mode.value,
   modeBusy: modeBusy.value,
   workspace: workspace.value,
-  workspaces: workspaces.value,
   effort: effort.value,
   modelName: model.value
 }))

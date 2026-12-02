@@ -5,6 +5,7 @@ import WorkspacePicker from './WorkspacePicker.vue'
 import EffortPopover from './EffortPopover.vue'
 import { baseName } from '../composables/useHistory'
 import { effortLabel } from '../effort'
+import { pickDirectory } from '../api'
 
 const props = defineProps({
   running: Boolean,
@@ -12,7 +13,6 @@ const props = defineProps({
   mode: { type: String, default: 'workspace' },
   modeBusy: Boolean,
   workspace: { type: String, default: '' },
-  workspaces: { type: Array, default: () => [] },
   effort: { type: String, default: 'high' },
   modelName: { type: String, default: '' }
 })
@@ -21,6 +21,7 @@ const emit = defineEmits(['send', 'stop', 'update:mode', 'update:effort', 'selec
 const draft = ref('')
 const input = ref(null)
 const openPop = ref(null)
+const picking = ref(false)
 const locked = computed(() => props.running || props.busy)
 const canSend = computed(() => !locked.value && draft.value.trim().length > 0)
 const modeLabel = computed(() => props.mode === 'workspace' ? '工作区' : '审批')
@@ -56,6 +57,20 @@ function pickWorkspace(path) {
   openPop.value = null
   if (path !== props.workspace) emit('select-workspace', path)
 }
+// 直接拉起系统文件夹对话框；不可用时才展开页面内的目录浏览
+async function chooseWorkspace() {
+  if (locked.value || picking.value) return
+  openPop.value = null
+  picking.value = true
+  try {
+    const { path } = await pickDirectory()
+    if (path) pickWorkspace(path)
+  } catch {
+    openPop.value = 'ws'
+  } finally {
+    picking.value = false
+  }
+}
 function pickMode(id) {
   openPop.value = null
   if (id !== props.mode) emit('update:mode', id)
@@ -83,13 +98,13 @@ defineExpose({
     <div class="bar">
       <Popover :open="openPop === 'ws'" align="left" width="340px" @close="close('ws')">
         <template #trigger>
-          <button class="chip" :class="{ open: openPop === 'ws' }" :disabled="locked" :title="workspace" @click="toggle('ws')">
+          <button class="chip" :class="{ open: openPop === 'ws' || picking }" :disabled="locked || picking" :title="workspace" @click="chooseWorkspace">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
             <b class="chip-ws">{{ baseName(workspace) || '工作区' }}</b>
             <svg class="chev" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="m6 9 6 6 6-6"/></svg>
           </button>
         </template>
-        <WorkspacePicker :open="openPop === 'ws'" :workspaces="workspaces" :current="workspace" @select="pickWorkspace" />
+        <WorkspacePicker :open="openPop === 'ws'" :current="workspace" @select="pickWorkspace" @close="close('ws')" />
       </Popover>
 
       <Popover :open="openPop === 'perm'" align="left" width="320px" @close="close('perm')">
