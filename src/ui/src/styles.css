@@ -310,6 +310,24 @@ pre{margin:0}
 .sbox input{width:100%;padding:16px 18px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--text);font:inherit;font-size:15px;outline:0}
 .sres{max-height:340px;overflow:auto;padding:6px}
 .sres .item{padding-left:12px}
+
+/* ---------- 设置面板 ---------- */
+.dlg{width:min(480px,92vw);max-height:88vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--pop-shadow);padding:20px 22px;animation:rise-in .22s var(--ease-out)}
+.dlg-head{display:flex;align-items:center;margin-bottom:4px}
+.dlg-head h2{flex:1;font:500 22px var(--serif)}
+.dlg-note{font-size:12.5px;color:var(--muted);margin-bottom:12px}
+.dlg-note.warn{color:var(--warn)}
+.field{display:flex;flex-direction:column;gap:6px;margin-top:14px}
+.field-l{font-size:13px;font-weight:500}
+.field-l em{font-style:normal;font-weight:400;font-size:11.5px;color:var(--muted);margin-left:8px}
+.field-h{font-size:12px;color:var(--muted)}
+.seg2{display:flex;gap:8px}
+.seg2 button{flex:1;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);display:flex;flex-direction:column;gap:0;font-size:13.5px;transition:border-color .15s,background-color .15s,box-shadow .15s}
+.seg2 button small{font-size:11.5px;color:var(--muted)}
+.seg2 button:hover{border-color:var(--line2)}
+.seg2 button.on{border-color:var(--accent);background:var(--accent-soft);box-shadow:0 0 0 1px var(--accent)}
+.seg2.compact button{flex-direction:row;justify-content:center;padding:6px 10px;font-size:13px}
+.dlg-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
 .fade-enter-active,.fade-leave-active{transition:opacity .18s}
 .fade-enter-from,.fade-leave-to{opacity:0}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:28px;background:var(--text);color:var(--bg);padding:8px 14px;border-radius:10px;font-size:13px;z-index:70}

@@ -3,11 +3,11 @@ import { resolve } from 'node:path'
 import { loadEnvFile } from 'node:process'
 import { createCliSession } from '../../cli/session.js'
 import { createLlmSummarizer } from '../../cli/summarize.js'
-import { createAnthropicClient, createOpenAIClient } from '../../llm/index.js'
-import type { LlmClient } from '../../llm/types.js'
+import { SwitchableLlmClient } from '../../llm/index.js'
 import { MemoryService } from '../../memory/index.js'
 import { createLlmCommandJudge } from '../../tools/tool_calling/index.js'
 import { createUiRuntime, type UiRuntime } from './app.js'
+import { LlmConfig } from './llm_settings.js'
 import { renderPrompt } from '../../prompt/loader.js'
 
 const HOST = '127.0.0.1'
@@ -19,19 +19,22 @@ async function main(): Promise<void> {
   try {
     const envPath = resolve('.env')
     if (existsSync(envPath)) loadEnvFile(envPath)
-    const llm = createLlm()
+    // 模型可在网页设置中热切换，因此各处共用同一个代理客户端。
+    const llm = new SwitchableLlmClient()
+    const llmConfig = new LlmConfig(llm)
+    await llmConfig.initialize(process.env, (message) => printError('警告', new Error(message)))
+    if (!llmConfig.view().configured) {
+      process.stdout.write('尚未配置模型：请在网页左下角设置中填写，或在 .env 中配置。\n')
+    }
     memory = new MemoryService({
       summarize: createLlmSummarizer(llm),
       onSummaryError: (error) => printError('警告：会话总结失败', error)
     })
     const memoryService = memory
     const commandJudge = createLlmCommandJudge({ llm })
-    const model = (process.env.LLM_PROVIDER ?? 'anthropic') === 'openai'
-      ? process.env.OPENAI_MODEL
-      : process.env.ANTHROPIC_MODEL
     runtime = await createUiRuntime({
       memory: memoryService,
-      ...(model ? { model } : {}),
+      llmConfig,
       createSession: (requestApproval, askUser) => createCliSession({
         memory: memoryService,
         llm,
@@ -70,13 +73,6 @@ async function main(): Promise<void> {
     printError('UI 启动或运行失败', error)
     process.exitCode = 1
   }
-}
-
-function createLlm(): LlmClient {
-  const provider = process.env.LLM_PROVIDER ?? 'anthropic'
-  if (provider === 'anthropic') return createAnthropicClient({ envPath: false })
-  if (provider === 'openai') return createOpenAIClient({ envPath: false })
-  throw new Error('LLM_PROVIDER 必须是 anthropic 或 openai')
 }
 
 function printError(prefix: string, error: unknown): void {

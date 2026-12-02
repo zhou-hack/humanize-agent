@@ -4,6 +4,7 @@ import SideBar from './components/SideBar.vue'
 import ChatPane from './components/ChatPane.vue'
 import TraceDrawer from './components/TraceDrawer.vue'
 import SearchModal from './components/SearchModal.vue'
+import SettingsDialog from './components/SettingsDialog.vue'
 import ToastMessage from './components/ToastMessage.vue'
 import { useAgentRun } from './composables/useAgentRun'
 import { useHistory, baseName, formatDay } from './composables/useHistory'
@@ -22,6 +23,8 @@ const { text: toastText, show: showToast } = useToast()
 const sideClosed = ref(false)
 const traceOpen = ref(false)
 const searchOpen = ref(false)
+const settingsOpen = ref(false)
+const firstRun = ref(false)
 const chatPane = ref(null)
 
 const hasLive = computed(() => msgs.value.length > 0 || running.value)
@@ -114,6 +117,10 @@ async function guard(action, failure) {
 onMounted(async () => {
   window.addEventListener('keydown', onShortcut)
   await guard(initialize, '连接 Agent 失败')
+  if (!model.value) {
+    firstRun.value = true
+    settingsOpen.value = true
+  }
   await history.load()
 })
 onBeforeUnmount(() => window.removeEventListener('keydown', onShortcut))
@@ -189,6 +196,12 @@ async function handleMode(next) {
   await guard(() => setMode(next), '切换权限失败')
 }
 
+function onSettingsSaved(view) {
+  model.value = view.model
+  firstRun.value = false
+  showToast('模型配置已保存并生效')
+}
+
 async function handleRename({ conversation, title: next }) {
   await guard(() => history.rename(conversation, next), '重命名失败')
 }
@@ -225,6 +238,7 @@ async function handleRemove(conversation) {
         @remove="handleRemove"
         @sort="history.setSort"
         @theme="toggleTheme"
+        @settings="settingsOpen = true"
         @more="history.load({ append: true })"
         @retry="history.load()" />
     </aside>
@@ -265,6 +279,12 @@ async function handleRemove(conversation) {
       @close="searchOpen = false"
       @open="openHistory"
       @more="history.load({ append: true })" />
+    <SettingsDialog
+      :open="settingsOpen"
+      :running="running"
+      :first-run="firstRun"
+      @close="settingsOpen = false"
+      @saved="onSettingsSaved" />
     <ToastMessage :text="toastText" />
   </div>
 </template>

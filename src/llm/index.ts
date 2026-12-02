@@ -14,6 +14,10 @@ export {
   type OpenAIClientErrorCode,
   type OpenAIClientOptions
 } from './openai/index.js'
+export {
+  LLM_NOT_CONFIGURED_MESSAGE,
+  SwitchableLlmClient
+} from './switchable.js'
 export type {
   LlmClient,
   LlmEffort,

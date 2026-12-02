@@ -19,6 +19,7 @@ import type {
   CommandApprovalRequest
 } from '../../tools/tool_calling/index.js'
 import { normalizeAnswers } from '../../tools/tool_calling/index.js'
+import { SettingsError, type LlmConfig } from './llm_settings.js'
 
 const DEFAULT_STATIC_ROOT = fileURLToPath(new URL('../web/', import.meta.url))
 const MAX_BODY_BYTES = 64 * 1024
@@ -33,6 +34,8 @@ export interface UiRuntimeOptions {
     askUser: AskUserHandler
   ) => Promise<UiSession>
   model?: string
+  /** 提供后启用设置接口，并以其当前模型名作为 state.model。 */
+  llmConfig?: Pick<LlmConfig, 'view' | 'update'>
   staticRoot?: string
 }
 
@@ -104,7 +107,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
 
   const state = (): Record<string, unknown> => ({
     ...session.snapshot(),
-    model: options.model ?? null,
+    model: options.llmConfig?.view().model || options.model || null,
     running: active !== undefined || runStarting
   })
 
@@ -179,6 +182,23 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
           read_only: true
         })
         return
+      }
+      if (url.pathname === '/api/settings/llm' && options.llmConfig) {
+        if (request.method === 'GET') {
+          sendJson(response, 200, options.llmConfig.view())
+          return
+        }
+        if (request.method === 'PUT') {
+          if (active || runStarting) throw new HttpError(409, '任务运行期间不能修改模型配置')
+          const body = await readJson(request)
+          try {
+            sendJson(response, 200, await options.llmConfig.update(body))
+          } catch (error) {
+            if (error instanceof SettingsError) throw new HttpError(400, error.message)
+            throw error
+          }
+          return
+        }
       }
       if (url.pathname === '/api/directories' && request.method === 'GET') {
         const current = session.snapshot().workspace.current_directory

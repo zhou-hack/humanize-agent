@@ -36,3 +36,5 @@ Thumbs.db
 tests
 effort.md
 AGENTS.md
+src/data/llm-settings.json
+src/data/llm-settings.json.tmp

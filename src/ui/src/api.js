@@ -34,6 +34,20 @@ export async function postJson(path, body = {}) {
   return expectJson(response)
 }
 
+export async function getLlmSettings() {
+  const response = await fetch('/api/settings/llm')
+  return expectJson(response)
+}
+
+export async function saveLlmSettings(settings) {
+  const response = await fetch('/api/settings/llm', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(settings)
+  })
+  return expectJson(response)
+}
+
 export async function renameHistory(id, title) {
   const response = await fetch(`/api/history/${encodeURIComponent(id)}`, {
     method: 'PATCH',
