@@ -1,5 +1,6 @@
 <script setup>
 import { computed, reactive } from 'vue'
+import ToolIcon from './ToolIcon.vue'
 
 const OTHER = '\u0000other'
 const KINDS = { single: '单选', multiple: '多选', boolean: '是非', text: '输入' }
@@ -60,7 +61,7 @@ const summary = computed(() => (props.msg.answers ?? []).map(a => ({
 <template>
   <div class="qcard" :class="{ done: msg.resolved, warn: !msg.resolved }">
     <div class="qhead">
-      {{ title }}
+      <ToolIcon name="ask_user" />{{ title }}
       <span class="tag">ask_user</span>
     </div>
 

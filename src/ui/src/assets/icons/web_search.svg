@@ -1,0 +1,17 @@
+<svg width="50" height="50" viewBox="0 0 50 50" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <mask id="web-search-gap" maskUnits="userSpaceOnUse" x="0" y="0" width="50" height="50">
+      <rect width="50" height="50" fill="#FFFFFF" />
+      <circle cx="33" cy="33" r="10" fill="#000000" />
+    </mask>
+  </defs>
+  <g mask="url(#web-search-gap)" fill="none" stroke="#6B7280" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="21" cy="21" r="14" />
+    <ellipse cx="21" cy="21" rx="6" ry="14" />
+    <line x1="7" y1="21" x2="35" y2="21" />
+  </g>
+  <g fill="none" stroke="#6B7280" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="33" cy="33" r="6.5" />
+    <line x1="37.6" y1="37.6" x2="43.5" y2="43.5" />
+  </g>
+</svg>

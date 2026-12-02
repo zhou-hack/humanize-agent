@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import ToolIcon from './ToolIcon.vue'
 
 const props = defineProps({ msg: { type: Object, required: true } })
 const emit = defineEmits(['decide'])
@@ -14,7 +15,7 @@ const title = computed(() => {
 <template>
   <div class="qcard" :class="{ done: msg.resolved, warn: !msg.resolved }">
     <div class="qhead">
-      {{ title }}
+      <ToolIcon name="approval" />{{ title }}
       <span class="tag">执行命令</span>
       <span v-if="msg.risk === 'destructive'" class="tag danger">高风险</span>
     </div>

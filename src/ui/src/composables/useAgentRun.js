@@ -88,7 +88,7 @@ export function useAgentRun() {
           output: '',
           duration: 0
         })
-        msgs.value.push({ id: uid(), kind: 'chip', text: `调用 ${ev.name}` })
+        msgs.value.push({ id: uid(), kind: 'chip', text: `调用 ${ev.name}`, tool: ev.name })
         break
 
       case 'tool_result': {

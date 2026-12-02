@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import ApprovalCard from './ApprovalCard.vue'
 import QuestionCard from './QuestionCard.vue'
+import ToolIcon from './ToolIcon.vue'
 import { renderMarkdown } from '../markdown'
 
 const props = defineProps({ msg: { type: Object, required: true } })
@@ -32,10 +33,10 @@ function copyText(text) {
       </button>
     </div>
 
-    <div v-else-if="msg.kind === 'chip'" class="step-chip">{{ msg.text }}</div>
+    <div v-else-if="msg.kind === 'chip'" class="step-chip"><ToolIcon :name="msg.tool" />{{ msg.text }}</div>
 
     <details v-else-if="msg.kind === 'thinking'" class="think" :open="thinkOpen" @toggle="thinkOpen = $event.target.open">
-      <summary>{{ msg.streaming ? '思考中…' : '思考过程' }}</summary>
+      <summary><ToolIcon name="thinking" />{{ msg.streaming ? '思考中…' : '思考过程' }}</summary>
       <div class="think-body">{{ msg.text }}</div>
     </details>
 
