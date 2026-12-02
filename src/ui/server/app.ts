@@ -465,7 +465,7 @@ async function runAgent(options: RunAgentOptions): Promise<void> {
     options.publish('run_end', {
       status: run.controller.signal.aborted ? 'aborted' : 'error',
       ...(error instanceof Error && !run.controller.signal.aborted
-        ? { message: error.message }
+        ? { message: error.message, ...upstreamDetail(error) }
         : {})
     })
   } finally {
@@ -475,6 +475,12 @@ async function runAgent(options: RunAgentOptions): Promise<void> {
     options.clearActive()
     if (!response.writableEnded) response.end()
   }
+}
+
+/** LLM 适配层的错误可能带上游返回的错误正文，供界面展示。 */
+function upstreamDetail(error: Error): { detail?: string } {
+  const detail = (error as { detail?: unknown }).detail
+  return typeof detail === 'string' ? { detail } : {}
 }
 
 async function listDirectories(input: string, current: string): Promise<Record<string, unknown>> {

@@ -17,6 +17,7 @@ import type {
   Tool
 } from '@anthropic-ai/sdk/resources/messages'
 import type { LlmClient, LlmOutputBlock, LlmRequest, LlmResponse } from '../types.js'
+import { describeUpstream } from '../upstream.js'
 
 const DEFAULT_MAX_TOKENS = 4096
 const ANTHROPIC_UNLIMITED_MAX_TOKENS = 64_000
@@ -50,7 +51,9 @@ export class AnthropicClientError extends Error {
     readonly code: AnthropicClientErrorCode,
     message: string,
     readonly retryable: boolean,
-    readonly status?: number
+    readonly status?: number,
+    /** 上游返回的错误正文（JSON 文本，已脱敏、限长），仅供排查展示。 */
+    readonly detail?: string
   ) {
     super(message)
     this.name = 'AnthropicClientError'
@@ -227,19 +230,21 @@ function normalizeError(error: unknown): AnthropicClientError {
   }
   if (error instanceof APIError) {
     const status = error.status
-    if (status === 401) return new AnthropicClientError('authentication', 'Anthropic 身份验证失败', false, status)
-    if (status === 403) return new AnthropicClientError('permission', '没有权限调用 Anthropic 服务', false, status)
-    if (status === 404) return new AnthropicClientError('not_found', 'Anthropic 模型或接口不存在', false, status)
-    if (status === 408) return new AnthropicClientError('timeout', 'Anthropic 请求超时', true, status)
-    if (status === 429) return new AnthropicClientError('rate_limit', 'Anthropic 请求频率受限', true, status)
+    const detail = describeUpstream(error)
+    if (status === 401) return new AnthropicClientError('authentication', 'Anthropic 身份验证失败', false, status, detail)
+    if (status === 403) return new AnthropicClientError('permission', '没有权限调用 Anthropic 服务', false, status, detail)
+    if (status === 404) return new AnthropicClientError('not_found', 'Anthropic 模型或接口不存在', false, status, detail)
+    if (status === 408) return new AnthropicClientError('timeout', 'Anthropic 请求超时', true, status, detail)
+    if (status === 429) return new AnthropicClientError('rate_limit', 'Anthropic 请求频率受限', true, status, detail)
     if (status === 400 || status === 422) {
-      return new AnthropicClientError('invalid_request', 'Anthropic 请求参数无效', false, status)
+      return new AnthropicClientError('invalid_request', 'Anthropic 请求参数无效', false, status, detail)
     }
     return new AnthropicClientError(
       'api',
       'Anthropic 服务返回错误',
       status !== undefined && status >= 500,
-      status
+      status,
+      detail
     )
   }
   // SDK 自己抛出的非 HTTP 错误（如参数组合不被允许），信息不含密钥与响应正文，保留原因便于排查

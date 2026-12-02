@@ -126,7 +126,7 @@ src/
 | OpenAI | Responses API | `OPENAI_API_MODE=responses`（默认） |
 | OpenAI | Chat Completions API | `OPENAI_API_MODE=chat_completions` |
 
-均支持普通调用、流式文本、函数工具、历史消息和受控错误，错误信息不包含密钥与原始响应正文。可选 `effort` 支持 `low/medium/high/xhigh/max`，分别映射为 Anthropic `output_config.effort`、Responses `reasoning.effort`、Chat Completions `reasoning_effort`；未提供时不添加字段，保持各服务端默认行为。
+均支持普通调用、流式文本、函数工具、历史消息和受控错误，错误信息本身不含密钥；上游返回的错误正文单独放在错误的 `detail` 字段（遮蔽疑似 `sk-` 密钥与 Bearer 令牌、限 2000 字符）供界面排查展示。可选 `effort` 支持 `low/medium/high/xhigh/max`，分别映射为 Anthropic `output_config.effort`、Responses `reasoning.effort`、Chat Completions `reasoning_effort`；未提供时不添加字段，保持各服务端默认行为。
 
 思考内容统一映射为 `thinking` 块，`stream()` 的第三个参数 `onThinking` 接收思考增量：Anthropic 转发 `thinking` 事件并保留签名，历史中只回传带签名的思考块；Responses 转发 `reasoning_text` / `reasoning_summary_text` 增量，回传时丢弃思考块；Chat Completions 暂不解析思考内容。实测 MiniMax `MiniMax-M3.1-Flash` 走 Anthropic 协议时默认返回思考块（无需 `thinking` 参数），思考内容按约百字的分片逐步到达；一道简单推理题实测第 1.5 秒出现首段思考、4.2 秒出现正文，Responses 与 Chat Completions（`reasoning_content`）同样逐步推送。
 

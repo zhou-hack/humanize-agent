@@ -15,7 +15,7 @@ export interface ProbeResult {
   usage: { inputTokens: number; outputTokens: number } | null
   /** 非流式调用（命令审核、对话压缩、总结使用）；流式失败时不再测，为 null。 */
   nonStream: { ok: boolean; latencyMs: number } | null
-  error?: { code: string; status?: number; message: string; hint: string }
+  error?: { code: string; status?: number; message: string; hint: string; detail?: string }
 }
 
 const HINTS: Record<string, string> = {
@@ -127,12 +127,13 @@ async function checkNonStream(client: LlmClient, timeoutMs: number): Promise<Pro
 }
 
 function toProbeError(error: unknown, timedOut: boolean): NonNullable<ProbeResult['error']> {
-  const raw = error as { code?: unknown; status?: unknown; message?: unknown }
+  const raw = error as { code?: unknown; status?: unknown; message?: unknown; detail?: unknown }
   const code = timedOut ? 'timeout' : typeof raw.code === 'string' ? raw.code : 'api'
   return {
     code,
     ...(typeof raw.status === 'number' ? { status: raw.status } : {}),
     message: timedOut ? '请求超时' : typeof raw.message === 'string' ? raw.message : '请求失败',
-    hint: HINTS[code] ?? ''
+    hint: HINTS[code] ?? '',
+    ...(typeof raw.detail === 'string' ? { detail: raw.detail } : {})
   }
 }
