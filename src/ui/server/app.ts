@@ -20,6 +20,7 @@ import type {
 } from '../../tools/tool_calling/index.js'
 import { normalizeAnswers } from '../../tools/tool_calling/index.js'
 import { SettingsError, type LlmConfig } from './llm_settings.js'
+import { FolderDialogUnavailableError, pickFolder } from './folder_dialog.js'
 
 const DEFAULT_STATIC_ROOT = fileURLToPath(new URL('../web/', import.meta.url))
 const MAX_BODY_BYTES = 64 * 1024
@@ -60,6 +61,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
   let active: ActiveRun | undefined
   let runStarting = false
   let archiving = false
+  let pickingDirectory = false
   const pendingApprovals = new Map<string, (approved: boolean) => void>()
   const pendingQuestions = new Map<string, {
     questions: AskUserQuestion[]
@@ -203,6 +205,20 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
       if (url.pathname === '/api/directories' && request.method === 'GET') {
         const current = session.snapshot().workspace.current_directory
         sendJson(response, 200, await listDirectories(url.searchParams.get('path') ?? current, current))
+        return
+      }
+      if (url.pathname === '/api/pick-directory' && request.method === 'POST') {
+        if (pickingDirectory) throw new HttpError(409, '文件夹选择对话框已打开')
+        pickingDirectory = true
+        try {
+          const start = session.snapshot().workspace.current_directory
+          sendJson(response, 200, { path: await pickFolder(start) })
+        } catch (error) {
+          if (error instanceof FolderDialogUnavailableError) throw new HttpError(501, error.message)
+          throw error
+        } finally {
+          pickingDirectory = false
+        }
         return
       }
       if (url.pathname === '/api/workspace' && request.method === 'POST') {

@@ -1,6 +1,6 @@
 <script setup>
 import { ref, watch } from 'vue'
-import { getDirectories } from '../api'
+import { getDirectories, pickDirectory } from '../api'
 
 const props = defineProps({
   open: Boolean,
@@ -14,12 +14,27 @@ const path = ref('')
 const parent = ref(null)
 const directories = ref([])
 const loading = ref(false)
+const picking = ref(false)
 const error = ref('')
 let request = 0
 
 watch(() => props.open, (open) => {
   if (open) mode.value = 'list'
 })
+
+async function pickOther() {
+  if (picking.value) return
+  picking.value = true
+  try {
+    const { path: picked } = await pickDirectory()
+    if (picked) emit('select', picked)
+  } catch {
+    // 系统对话框不可用时，退回页面内的目录浏览
+    await browse(props.current)
+  } finally {
+    picking.value = false
+  }
+}
 
 async function browse(target) {
   const id = ++request
@@ -57,9 +72,9 @@ async function browse(target) {
         <svg class="ck" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>
       </button>
       <div class="sep"></div>
-      <button class="opt" @click="browse(current)">
+      <button class="opt" :disabled="picking" @click="pickOther">
         <svg class="lead" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-        <span class="opt-main"><span class="nm">选择其他文件夹…</span></span>
+        <span class="opt-main"><span class="nm">{{ picking ? '请在系统对话框中选择…' : '选择其他文件夹…' }}</span></span>
       </button>
     </template>
 

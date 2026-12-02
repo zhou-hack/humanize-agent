@@ -8,6 +8,11 @@ export async function getDirectories(path) {
   return expectJson(response)
 }
 
+export async function pickDirectory() {
+  const response = await fetch('/api/pick-directory', { method: 'POST' })
+  return expectJson(response)
+}
+
 export async function getHistory(cursor) {
   const params = new URLSearchParams()
   if (cursor) {
