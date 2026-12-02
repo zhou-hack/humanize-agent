@@ -2,6 +2,7 @@ import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { createAnthropicClient, createOpenAIClient } from '../../llm/index.js'
 import type { LlmClient, SwitchableLlmClient } from '../../llm/index.js'
+import { probeClient, type ProbeResult } from './llm_probe.js'
 
 export const DEFAULT_LLM_SETTINGS_PATH = resolve(process.cwd(), 'src/data/llm-settings.json')
 
@@ -181,6 +182,18 @@ export class LlmConfig {
   /** 当前上下文窗口（token），供 Agent 在每次运行时读取。 */
   contextTokens(): number {
     return this.settings?.contextTokens ?? DEFAULT_CONTEXT_TOKENS
+  }
+
+  /** 用提交的配置（不落盘、不切换当前客户端）发一条极小请求，检查是否可用；API Key 留空沿用已保存的。 */
+  async probe(body: Record<string, unknown>): Promise<ProbeResult> {
+    const candidate = parseSettingsUpdate(body, this.settings)
+    let client: LlmClient
+    try {
+      client = buildClient(candidate)
+    } catch (error) {
+      throw new SettingsError(error instanceof Error ? error.message : '模型配置无效')
+    }
+    return probeClient(client)
   }
 
   async update(body: Record<string, unknown>): Promise<LlmSettingsView> {

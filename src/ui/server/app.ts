@@ -36,7 +36,7 @@ export interface UiRuntimeOptions {
   ) => Promise<UiSession>
   model?: string
   /** 提供后启用设置接口，并以其当前模型名作为 state.model。 */
-  llmConfig?: Pick<LlmConfig, 'view' | 'update'>
+  llmConfig?: Pick<LlmConfig, 'view' | 'update'> & Partial<Pick<LlmConfig, 'probe'>>
   staticRoot?: string
 }
 
@@ -62,6 +62,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
   let runStarting = false
   let archiving = false
   let pickingDirectory = false
+  let probingLlm = false
   const pendingApprovals = new Map<string, (approved: boolean) => void>()
   const pendingQuestions = new Map<string, {
     questions: AskUserQuestion[]
@@ -183,6 +184,21 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
           conversation: historyConversation(conversation),
           read_only: true
         })
+        return
+      }
+      if (url.pathname === '/api/settings/llm/probe' && request.method === 'POST' && options.llmConfig) {
+        const { probe } = options.llmConfig
+        if (!probe) throw new HttpError(501, '当前不支持模型探测')
+        if (probingLlm) throw new HttpError(409, '正在探测模型，请稍候')
+        probingLlm = true
+        try {
+          sendJson(response, 200, await probe.call(options.llmConfig, await readJson(request)))
+        } catch (error) {
+          if (error instanceof SettingsError) throw new HttpError(400, error.message)
+          throw error
+        } finally {
+          probingLlm = false
+        }
         return
       }
       if (url.pathname === '/api/settings/llm' && options.llmConfig) {
