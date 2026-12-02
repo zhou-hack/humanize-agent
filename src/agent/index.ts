@@ -28,6 +28,8 @@ import {
 export const DEFAULT_AGENT_TIMEOUT_MS = 120_000
 export const DEFAULT_MAX_CONTEXT_CHARS = 100_000
 export const MAX_TOOL_ROUNDS = 8
+/** 连续这么多批工具调用全部失败后，不再给工具，要求模型直接说明情况。 */
+export const MAX_FAILED_TOOL_BATCHES = 3
 
 const OLD_TOOL_RESULT_CHARS = 1000
 const MIN_CONTENT_CHARS = 64
@@ -174,13 +176,15 @@ export class Agent {
       this.messages.push({ role: 'user', content: withCurrentTime(runOptions.text) })
 
       let toolRounds = 0
+      let failedBatches = 0
       while (true) {
         throwIfAborted(signal)
-        const finalizing = toolRounds >= MAX_TOOL_ROUNDS
+        const failureStop = failedBatches >= MAX_FAILED_TOOL_BATCHES
+        const finalizing = toolRounds >= MAX_TOOL_ROUNDS || failureStop
         await this.compactIfNeeded(runOptions.onEvent, signal)
         const request: LlmRequest = {
           messages: limitContextMessages(this.messages, this.limitChars()),
-          system: finalizing ? withToolRoundLimit(this.system) : this.system,
+          system: finalizing ? withToolRoundLimit(this.system, failureStop) : this.system,
           tools: finalizing ? undefined : this.options.registry.list(),
           ...(runOptions.effort !== undefined ? { effort: runOptions.effort } : {}),
           signal
@@ -252,6 +256,7 @@ export class Agent {
           })
         }
 
+        failedBatches = results.every((result) => !result.ok) ? failedBatches + 1 : 0
         this.messages.push({ role: 'user', content: completedToolResults })
         pendingToolUses = []
         completedToolResults = []
@@ -626,8 +631,8 @@ function composeSystem(base: string | undefined, core: string, recent: string): 
   return sections.length > 0 ? sections.join('\n\n') : undefined
 }
 
-function withToolRoundLimit(system: string | undefined): string {
-  const instruction = renderPrompt('session/tool-round-limit')
+function withToolRoundLimit(system: string | undefined, failureStop = false): string {
+  const instruction = renderPrompt(failureStop ? 'session/tool-failure-limit' : 'session/tool-round-limit')
   return system ? `${system}\n\n${instruction}` : instruction
 }
 
