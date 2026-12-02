@@ -171,6 +171,17 @@ pre{margin:0;padding:10px 12px;background:var(--code);font:11px/1.5 ui-monospace
 .aw.done{border-color:var(--line)}
 .aw pre{border:1px solid var(--line);border-radius:6px;margin-top:6px}
 .aw .row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.q-item{border:0;border-top:1px solid var(--line);margin:10px 0 0;padding:8px 0 0;min-width:0}
+.q-item legend{font-weight:600;padding:0 6px 0 0;float:left;width:100%;margin-bottom:4px}
+.q-item legend+*{clear:both}
+.q-kind{font-weight:400;font-size:11px;color:var(--muted);margin-left:8px}
+.q-opt{display:flex;align-items:flex-start;gap:8px;padding:4px 0;cursor:pointer}
+.q-opt input[type=radio],.q-opt input[type=checkbox]{margin-top:5px;accent-color:var(--accent)}
+.q-opt small{display:block;color:var(--muted);font-size:12px;line-height:1.4}
+.q-text{flex:1;min-width:0;width:100%;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font:inherit;font-size:14px;resize:vertical}
+.q-opt .q-text{width:auto;padding:2px 8px}
+.q-text:focus{outline:0;border-color:var(--accent)}
+.q-sum{font-size:14px}
 .tag{font-size:11px;padding:1px 7px;border-radius:99px;border:1px solid var(--warn);color:var(--warn);margin-left:6px}
 .msg-sys{align-self:center;font-size:12px;color:var(--muted);padding:4px 16px;display:flex;align-items:center;gap:10px;width:100%;max-width:400px}
 .msg-sys::before,.msg-sys::after{content:'';flex:1;height:1px;background:var(--line)}

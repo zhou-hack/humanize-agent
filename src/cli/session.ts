@@ -7,10 +7,12 @@ import { renderPrompt } from '../prompt/loader.js'
 import { createMemoryTools, type MemoryService } from '../memory/index.js'
 import { loadBuiltin, type LoadedBuiltin } from '../tools/index.js'
 import {
+  createAskUserTools,
   createWebSearchTools,
   createWorkspaceManager,
   ToolExecutor,
   ToolRegistry,
+  type AskUserHandler,
   type CommandApprovalHandler,
   type CommandJudge,
   type WorkspaceManager,
@@ -28,6 +30,8 @@ export interface CliSessionOptions {
   memory: MemoryService
   llm: LlmClient
   requestApproval: CommandApprovalHandler
+  /** 提供后注册 ask_user 工具，让模型可以向用户提问。 */
+  askUser?: AskUserHandler
   system?: string
   defaultDirectory?: string
   builtin?: LoadedBuiltin
@@ -158,6 +162,7 @@ async function buildAgent(
       commandJudge: options.commandJudge
     }),
     ...createMemoryTools({ store: options.memory.store, core: options.memory.core }),
+    ...(options.askUser ? createAskUserTools({ requestAnswer: options.askUser }) : []),
     ...createWebSearchTools({ apiKey: options.tavilyApiKey ?? process.env.TAVILY_API_KEY }),
     ...builtinTools
   ])
@@ -171,7 +176,10 @@ async function buildAgent(
       : renderPrompt('init/permission-approval')
   const workspaceContext = renderPrompt('init/workspace', { currentDirectory, permissionContext })
   const toolUseGuide = renderPrompt('init/tool-guide', { maxToolRounds: MAX_TOOL_ROUNDS })
-  const system = [options.system, builtin.system, toolUseGuide, workspaceContext]
+  const requirementGuide = renderPrompt(
+    options.askUser ? 'init/requirement-breakdown-ask' : 'init/requirement-breakdown'
+  )
+  const system = [options.system, builtin.system, toolUseGuide, requirementGuide, workspaceContext]
     .filter((part): part is string => Boolean(part?.trim()))
     .join('\n')
   return new Agent({

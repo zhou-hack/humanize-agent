@@ -13,9 +13,12 @@ import type { AgentEvent, AgentRunOptions } from '../../agent/index.js'
 import type { CliSession } from '../../cli/session.js'
 import { getConversationMessages, type Conversation, type MemoryService } from '../../memory/index.js'
 import type {
+  AskUserHandler,
+  AskUserQuestion,
   CommandApprovalHandler,
   CommandApprovalRequest
 } from '../../tools/tool_calling/index.js'
+import { normalizeAnswers } from '../../tools/tool_calling/index.js'
 
 const DEFAULT_STATIC_ROOT = fileURLToPath(new URL('../web/', import.meta.url))
 const MAX_BODY_BYTES = 64 * 1024
@@ -25,7 +28,10 @@ type UiSession = Pick<CliSession, 'run' | 'snapshot' | 'cd' | 'setPermission' | 
 
 export interface UiRuntimeOptions {
   memory: Pick<MemoryService, 'startNewConversation' | 'store'>
-  createSession: (requestApproval: CommandApprovalHandler) => Promise<UiSession>
+  createSession: (
+    requestApproval: CommandApprovalHandler,
+    askUser: AskUserHandler
+  ) => Promise<UiSession>
   model?: string
   staticRoot?: string
 }
@@ -52,6 +58,10 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
   let runStarting = false
   let archiving = false
   const pendingApprovals = new Map<string, (approved: boolean) => void>()
+  const pendingQuestions = new Map<string, {
+    questions: AskUserQuestion[]
+    resolve: (response: Awaited<ReturnType<AskUserHandler>>) => void
+  }>()
 
   const publish = (event: string, data: unknown): void => {
     if (active) writeEvent(active.response, event, data)
@@ -59,6 +69,8 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
   const rejectPendingApprovals = (): void => {
     for (const resolve of pendingApprovals.values()) resolve(false)
     pendingApprovals.clear()
+    for (const pending of pendingQuestions.values()) pending.resolve({ status: 'dismissed' })
+    pendingQuestions.clear()
   }
   const requestApproval: CommandApprovalHandler = (request: CommandApprovalRequest) => {
     if (!active) return Promise.resolve(false)
@@ -68,7 +80,15 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
       pendingApprovals.set(approvalId, resolve)
     })
   }
-  const session = await options.createSession(requestApproval)
+  const askUser: AskUserHandler = (request) => {
+    if (!active) return { status: 'dismissed' }
+    const questionId = randomUUID()
+    publish('question_request', { questionId, ...request })
+    return new Promise((resolve) => {
+      pendingQuestions.set(questionId, { questions: request.questions, resolve })
+    })
+  }
+  const session = await options.createSession(requestApproval, askUser)
   const staticRoot = options.staticRoot ?? DEFAULT_STATIC_ROOT
 
   const state = (): Record<string, unknown> => ({
@@ -180,6 +200,27 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
         if (!resolve) throw new HttpError(404, '审批请求不存在或已处理')
         pendingApprovals.delete(body.id)
         resolve(body.approved)
+        sendJson(response, 200, { ok: true })
+        return
+      }
+      if (url.pathname === '/api/questions' && request.method === 'POST') {
+        const body = await readJson(request)
+        if (typeof body.id !== 'string') throw new HttpError(400, '问题参数无效')
+        const pending = pendingQuestions.get(body.id)
+        if (!pending) throw new HttpError(404, '问题不存在或已处理')
+        if (body.dismissed === true) {
+          pendingQuestions.delete(body.id)
+          pending.resolve({ status: 'dismissed' })
+        } else {
+          let answers
+          try {
+            answers = normalizeAnswers(pending.questions, body.answers)
+          } catch (error) {
+            throw new HttpError(400, error instanceof Error ? error.message : '答案无效')
+          }
+          pendingQuestions.delete(body.id)
+          pending.resolve({ status: 'answered', answers })
+        }
         sendJson(response, 200, { ok: true })
         return
       }

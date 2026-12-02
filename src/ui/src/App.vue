@@ -15,7 +15,7 @@ const workspaceDialogOpen = ref(false)
 const historyDialogOpen = ref(false)
 const {
   msgs, steps, tokens, status, running, newChatBusy, effort, model, mode, modeBusy, workspace,
-  initialize, setMode, run, stop, decide, changeWorkspace, newChat
+  initialize, setMode, run, stop, decide, answerQuestion, changeWorkspace, newChat
 } = useAgentRun()
 const { toggleTheme } = useTheme()
 const { text: toastText, show: showToast } = useToast()
@@ -87,6 +87,7 @@ async function handleStop() {
       @send="run"
       @stop="handleStop"
       @decide="decide"
+      @answer="answerQuestion"
       @toggle-bench="collapsed = !collapsed"
       @change-workspace="workspaceDialogOpen = true" />
 

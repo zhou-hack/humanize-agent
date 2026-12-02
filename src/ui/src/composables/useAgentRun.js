@@ -110,6 +110,24 @@ export function useAgentRun() {
         break
       }
 
+      case 'question_request': {
+        streamingEl = null
+        const step = [...steps.value].reverse().find(s => s.name === 'ask_user' && s.status === 'running')
+        if (step) step.status = 'wait'
+        status.value = '等待回答'
+        msgs.value.push({
+          id: uid(),
+          kind: 'question',
+          callId: ev.questionId,
+          title: ev.title,
+          questions: ev.questions,
+          resolved: null,
+          answers: null,
+          error: ''
+        })
+        break
+      }
+
       case 'run_end':
         finishRun(ev.status, ev.message)
         if (ev.usage) tokens.value += ev.usage.inputTokens + ev.usage.outputTokens
@@ -184,6 +202,25 @@ export function useAgentRun() {
     }
   }
 
+  async function answerQuestion(questionId, answers) {
+    const msg = msgs.value.find(m => m.kind === 'question' && m.callId === questionId)
+    if (!msg || msg.resolved || msg.submitting) return
+    msg.submitting = true
+    msg.error = ''
+    try {
+      await postJson('/api/questions', answers
+        ? { id: questionId, answers }
+        : { id: questionId, dismissed: true })
+      msg.resolved = answers ? 'answered' : 'dismissed'
+      msg.answers = answers
+      if (running.value) status.value = '执行中'
+    } catch (error) {
+      msg.error = `提交失败：${error.message}`
+    } finally {
+      msg.submitting = false
+    }
+  }
+
   async function changeWorkspace(path) {
     if (running.value) return
     applyState(await postJson('/api/workspace', { path }))
@@ -214,7 +251,10 @@ export function useAgentRun() {
     status.value = result === 'done' ? '完成' : result === 'aborted' ? '已中止' : '错误'
     streamingEl = null
     thinkingEl = null
-    msgs.value.forEach(m => { if (m.streaming) m.streaming = false })
+    msgs.value.forEach(m => {
+      if (m.streaming) m.streaming = false
+      if (m.kind === 'question' && !m.resolved) m.resolved = 'dismissed'
+    })
     steps.value.forEach(s => {
       if (s.status === 'wait') {
         s.status = 'err'
@@ -236,7 +276,7 @@ export function useAgentRun() {
 
   return {
     msgs, steps, tokens, status, running, newChatBusy, effort, model, mode, modeBusy, workspace,
-    initialize, setMode, run, stop, decide, changeWorkspace, newChat
+    initialize, setMode, run, stop, decide, answerQuestion, changeWorkspace, newChat
   }
 }
 

@@ -36,10 +36,11 @@ async function main(): Promise<void> {
     const memoryService = memory
     const commandJudge = createLlmCommandJudge({ llm })
     await runRepl({
-      createSession: (requestApproval) => createCliSession({
+      createSession: (requestApproval, askUser) => createCliSession({
         memory: memoryService,
         llm,
         requestApproval,
+        askUser,
         commandJudge,
         system: renderPrompt('init/default-system', { platform: process.platform }),
         onBuiltinWarning: (message) => {

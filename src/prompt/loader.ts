@@ -4,6 +4,8 @@ const PROMPT_FILES = {
   'init/default-system': 'init.md#default-system',
   'init/skills': 'init.md#skills',
   'init/tool-guide': 'init.md#tool-guide',
+  'init/requirement-breakdown': 'init.md#requirement-breakdown',
+  'init/requirement-breakdown-ask': 'init.md#requirement-breakdown-ask',
   'init/workspace': 'init.md#workspace',
   'init/permission-workspace': 'init.md#permission-workspace',
   'init/permission-workspace-judge': 'init.md#permission-workspace-judge',

@@ -32,10 +32,11 @@ async function main(): Promise<void> {
     runtime = await createUiRuntime({
       memory: memoryService,
       ...(model ? { model } : {}),
-      createSession: (requestApproval) => createCliSession({
+      createSession: (requestApproval, askUser) => createCliSession({
         memory: memoryService,
         llm,
         requestApproval,
+        askUser,
         commandJudge,
         system: renderPrompt('init/default-system', { platform: process.platform }),
         onBuiltinWarning: (message) => {

@@ -15,7 +15,7 @@ const props = defineProps({
   modeBusy: Boolean,
   workspace: { type: String, default: '' }
 })
-const emit = defineEmits(['send', 'stop', 'decide', 'toggle-bench', 'update:mode', 'update:effort', 'change-workspace'])
+const emit = defineEmits(['send', 'stop', 'decide', 'answer', 'toggle-bench', 'update:mode', 'update:effort', 'change-workspace'])
 
 const draft = ref('')
 const listEl = ref(null)
@@ -75,7 +75,8 @@ function isLastOfGroup(i) {
           :key="m.id"
           :msg="m"
           :is-last="isLastOfGroup(i)"
-          @decide="(id, ok) => emit('decide', id, ok)" />
+          @decide="(id, ok) => emit('decide', id, ok)"
+          @answer="(id, answers) => emit('answer', id, answers)" />
       </TransitionGroup>
     </div>
 

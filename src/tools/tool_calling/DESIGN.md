@@ -284,6 +284,18 @@ const executor = new ToolExecutor(registry)
 - 默认 30 秒请求超时。401/403、429、400/422、超时、网络错误及无效响应映射为受控工具错误，不向模型返回 API 错误正文。
 - 仅返回 query、可选 answer，以及每项结果的 title、url、content、score 和可选 published_date；固定不请求或回传原始网页内容。
 
+### `ask_user`
+
+向用户提问并等待回答，`effect = read`，仅在会话提供 `askUser` 回调时注册（CLI 与 Web UI 均提供）。回答来自用户本人，不标记为不可信。
+
+- 一次调用 1–5 个问题，每题有 `id`、`type`、`question`，可选 `required`（默认 `true`）、`placeholder`。题型：`single` 单选、`multiple` 多选（均需 2–8 个互不重复的 `options`，可选 `allow_other` 允许自填）、`boolean` 是非、`text` 自由输入。
+- 返回 `{ status: 'answered', answers: [{ id, value }] }`：`single/text` 为字符串，`multiple` 为字符串数组，`boolean` 为布尔值，可选题未答为 `null`；用户跳过时返回 `{ status: 'dismissed' }`，模型应基于合理假设继续。
+- 答案由 `normalizeAnswers` 统一校验（选项外答案、缺失必答题、未知或重复 id 均拒绝）。Web UI 在 `POST /api/questions` 中先校验，失败返回 400 让用户修正；工具层再校验一次。
+- 等待期间通过 `onApprovalStart/onApprovalEnd` 暂停 Agent 总超时，默认等待 10 分钟，超时返回 `timeout`。停止任务或断开连接时所有待答问题按 `dismissed` 处理。
+- Web UI 通过 SSE 事件 `question_request`（`questionId`、`title`、`questions`）渲染问卷卡片，CLI 以编号/`y|n`/文本方式在终端提问，输入 `/skip` 跳过。
+
+编码任务的需求拆解通过 `init.md` 的 `requirement-breakdown` 系列提示词引导：先列出子任务和完成标准，有实质歧义时再用 `ask_user`，完成后对照子任务验证并汇报。
+
 ## 6. 后续工具：记忆
 
 ### `search_memory`
@@ -469,7 +481,8 @@ Native Handler  → ToolDefinition
 2. `list_directory`、`read_file`、`search_text`、`edit_file`，含可信 workspace、路径与链接校验、UTF-8 字节/行范围读取、跨平台文本搜索、精确替换和原子写入。
 3. 三档权限 `run_command`，含 workspace 只读单命令 argv 白名单、路径与敏感文件预检、Git/Windows 适配、approval 白名单继承与白名单外审批，以及 approval/open 的任意 shell、精简环境、有界输出和进程树终止。
 4. Tavily `web_search`，含可选环境配置、搜索参数、超时、受控错误、精简结果与不可信内容标记。
-5. 核心、文件、命令与网页搜索工具的自动化测试。
+5. `ask_user` 提问工具（单选、多选、是非、自由输入），含统一答案校验、CLI 与 Web UI 交互，以及编码任务的需求拆解提示词。
+6. 核心、文件、命令、网页搜索与提问工具的自动化测试。
 
 后续实现：
 

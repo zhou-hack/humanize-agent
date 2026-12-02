@@ -1,3 +1,17 @@
+export {
+  createAskUserTools,
+  normalizeAnswers,
+  validateQuestions,
+  type AskUserAnswer,
+  type AskUserHandler,
+  type AskUserOption,
+  type AskUserQuestion,
+  type AskUserQuestionType,
+  type AskUserRequest,
+  type AskUserResponse,
+  type AskUserToolsOptions,
+  type AskUserValue
+} from './ask_user.js'
 export { ToolError } from './errors.js'
 export { ToolExecutor } from './executor.js'
 export { ToolRegistry } from './registry.js'

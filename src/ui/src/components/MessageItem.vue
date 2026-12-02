@@ -1,13 +1,14 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import ApprovalCard from './ApprovalCard.vue'
+import QuestionCard from './QuestionCard.vue'
 import { renderMarkdown } from '../markdown'
 
 const props = defineProps({
   msg: { type: Object, required: true },
   isLast: { type: Boolean, default: false }
 })
-const emit = defineEmits(['decide'])
+const emit = defineEmits(['decide', 'answer'])
 const copied = ref(false)
 const agentHtml = computed(() => renderMarkdown(props.msg.text))
 const thinkOpen = ref(Boolean(props.msg.streaming))
@@ -20,6 +21,7 @@ const rootClass = computed(() => {
     chip: 'inline-step',
     thinking: 'msg-think',
     approval: 'aw' + (props.msg.resolved ? ' done' : ''),
+    question: 'aw' + (props.msg.resolved ? ' done' : ''),
     system: 'msg-sys'
   }[props.msg.kind] ?? 'msg-sys'
   return base + (props.isLast && (props.msg.kind === 'user' || props.msg.kind === 'agent') ? ' last' : '')
@@ -60,6 +62,12 @@ function copyText(text) {
       v-else-if="msg.kind === 'approval'"
       :msg="msg"
       @decide="approved => emit('decide', msg.callId, approved)" />
+
+    <QuestionCard
+      v-else-if="msg.kind === 'question'"
+      :msg="msg"
+      @answer="answers => emit('answer', msg.callId, answers)"
+      @dismiss="emit('answer', msg.callId, null)" />
 
     <template v-else>{{ msg.text }}</template>
   </div>

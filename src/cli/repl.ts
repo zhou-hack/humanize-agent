@@ -1,6 +1,6 @@
 import { createInterface } from 'node:readline'
 import type { AgentEvent } from '../agent/index.js'
-import type { CommandApprovalHandler } from '../tools/tool_calling/index.js'
+import type { AskUserHandler, AskUserQuestion, AskUserValue, CommandApprovalHandler } from '../tools/tool_calling/index.js'
 import type { CliSession, CliSnapshot } from './session.js'
 
 const HELP = `命令：
@@ -14,7 +14,10 @@ const HELP = `命令：
 export type ReplSession = Pick<CliSession, 'run' | 'snapshot' | 'cd' | 'setPermission' | 'close'>
 
 export interface ReplOptions {
-  createSession: (requestApproval: CommandApprovalHandler) => ReplSession | Promise<ReplSession>
+  createSession: (
+    requestApproval: CommandApprovalHandler,
+    askUser: AskUserHandler
+  ) => ReplSession | Promise<ReplSession>
   input: NodeJS.ReadableStream
   output: NodeJS.WritableStream
   error?: NodeJS.WritableStream
@@ -116,9 +119,28 @@ export async function runRepl(options: ReplOptions): Promise<void> {
     return normalized === 'y' || normalized === 'yes'
   }
 
+  const askUser: AskUserHandler = async ({ title, questions }) => {
+    output.write(`\n提问${title ? `：${title}` : ''}（输入 /skip 跳过全部问题）\n`)
+    const answers: { id: string; value: AskUserValue }[] = []
+    for (const question of questions) {
+      writeQuestion(output, question)
+      while (true) {
+        const line = await queue.next(activeController?.signal)
+        if (line === null || line.trim() === '/skip') return { status: 'dismissed' }
+        const parsed = parseCliAnswer(question, line)
+        if (parsed.ok) {
+          answers.push({ id: question.id, value: parsed.value })
+          break
+        }
+        output.write(`${parsed.message}\n`)
+      }
+    }
+    return { status: 'answered', answers }
+  }
+
   let session: ReplSession | undefined
   try {
-    session = await options.createSession(requestApproval)
+    session = await options.createSession(requestApproval, askUser)
     output.write(`humanize-agent CLI\n${HELP}`)
     writeSnapshot(output, session.snapshot())
     if (!closed) readline.prompt()
@@ -222,6 +244,64 @@ export async function runRepl(options: ReplOptions): Promise<void> {
     queue.close()
     await session?.close()
   }
+}
+
+function writeQuestion(output: NodeJS.WritableStream, question: AskUserQuestion): void {
+  const required = question.required === false ? '（可选，直接回车跳过）' : ''
+  output.write(`\n${question.question}${required}\n`)
+  if (question.type === 'boolean') {
+    output.write('输入 y/yes 或 n/no：\n')
+    return
+  }
+  if (question.type === 'text') {
+    output.write(`${question.placeholder ? `${question.placeholder}\n` : ''}输入内容：\n`)
+    return
+  }
+  for (const [index, option] of (question.options ?? []).entries()) {
+    output.write(`  ${index + 1}. ${option.label}${option.description ? ` - ${option.description}` : ''}\n`)
+  }
+  const other = question.allow_other ? '，或直接输入其他答案' : ''
+  output.write(question.type === 'single'
+    ? `输入编号${other}：\n`
+    : `输入编号（多个用逗号分隔）${other}：\n`)
+}
+
+type CliAnswer = { ok: true; value: AskUserValue } | { ok: false; message: string }
+
+function parseCliAnswer(question: AskUserQuestion, line: string): CliAnswer {
+  const text = line.trim()
+  const optional = question.required === false
+  if (!text) {
+    return optional ? { ok: true, value: null } : { ok: false, message: '该问题必须回答，请重新输入：' }
+  }
+  if (question.type === 'text') return { ok: true, value: text }
+  if (question.type === 'boolean') {
+    const normalized = text.toLowerCase()
+    if (['y', 'yes', '是'].includes(normalized)) return { ok: true, value: true }
+    if (['n', 'no', '否'].includes(normalized)) return { ok: true, value: false }
+    return { ok: false, message: '请输入 y/yes 或 n/no：' }
+  }
+
+  const options = question.options ?? []
+  const resolve = (token: string): string | undefined => {
+    if (/^\d+$/.test(token)) return options[Number(token) - 1]?.label
+    return question.allow_other ? token : undefined
+  }
+  if (question.type === 'single') {
+    const value = resolve(text)
+    return value === undefined
+      ? { ok: false, message: `请输入 1-${options.length} 的编号：` }
+      : { ok: true, value }
+  }
+
+  const tokens = /^[\d\s,，]+$/.test(text)
+    ? text.split(/[\s,，]+/).filter(Boolean)
+    : [text]
+  const values = tokens.map(resolve)
+  if (values.some((value) => value === undefined)) {
+    return { ok: false, message: `请输入 1-${options.length} 的编号，多个用逗号分隔：` }
+  }
+  return { ok: true, value: values as string[] }
 }
 
 function writeSnapshot(output: NodeJS.WritableStream, snapshot: CliSnapshot): void {
