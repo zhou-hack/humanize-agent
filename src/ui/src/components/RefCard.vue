@@ -9,10 +9,15 @@ const props = defineProps({
 })
 const emit = defineEmits(['remove'])
 
-const icon = computed(() => props.item.kind === 'conversation' ? 'get_conversation' : props.item.tool)
-const label = computed(() => props.item.kind === 'conversation'
-  ? `历史对话 ${props.item.title || '未命名对话'}`
-  : toolLabel(props.item.tool))
+const ICONS = { conversation: 'get_conversation', skill: 'read_skill', mcp: 'mcp' }
+const icon = computed(() => ICONS[props.item.kind] ?? props.item.tool)
+const label = computed(() => {
+  const { kind } = props.item
+  if (kind === 'conversation') return `历史对话 ${props.item.title || '未命名对话'}`
+  if (kind === 'skill') return `技能 ${props.item.name}`
+  if (kind === 'mcp') return `MCP ${props.item.id}`
+  return toolLabel(props.item.tool)
+})
 </script>
 
 <template>

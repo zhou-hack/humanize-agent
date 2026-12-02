@@ -228,6 +228,7 @@ pre{margin:0}
 .mention-h{padding:8px 10px 4px;font-size:12px;color:var(--muted)}
 .mention-i{display:flex;align-items:center;width:100%;padding:8px 10px;border-radius:10px;font-size:13.5px;text-align:left}
 .mention-i.on{background:var(--hover)}
+.mention-i.reserved{cursor:default;opacity:.7}
 .mention-t{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mention-d{margin-left:10px;font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mention-none{padding:12px 10px;font-size:13px;color:var(--muted)}

@@ -21,7 +21,10 @@ const props = defineProps({
   modelName: { type: String, default: '' },
   speed: { type: Number, default: null },
   /** 供 @ 引用的历史对话：[{ id, title }] */
-  conversations: { type: Array, default: () => [] }
+  conversations: { type: Array, default: () => [] },
+  /** 预留：可被 @ 引用的技能 [{ name, desc }] 与 MCP 服务 [{ id, name?, desc? }] */
+  skills: { type: Array, default: () => [] },
+  mcpServers: { type: Array, default: () => [] }
 })
 const emit = defineEmits(['send', 'stop', 'update:mode', 'update:effort', 'select-workspace'])
 
@@ -32,7 +35,7 @@ const picking = ref(false)
 const refs = ref([])
 const mention = ref(null)
 const activeIdx = ref(0)
-const items = computed(() => mention.value ? mentionItems(mention.value.query, props.conversations) : [])
+const items = computed(() => mention.value ? mentionItems(mention.value.query, props.conversations, { skills: props.skills, mcpServers: props.mcpServers }) : [])
 const locked = computed(() => props.running || props.busy)
 const canSend = computed(() => !locked.value && draft.value.trim().length > 0)
 const modeLabel = computed(() => props.mode === 'workspace' ? '工作区' : '审批')
@@ -67,11 +70,13 @@ function onEnter(event) {
   submit()
 }
 
+const refKey = (r) => `${r.kind}:${r.id ?? r.name ?? r.tool}`
 function addRef(item) {
-  const same = (r) => r.kind === item.kind && (item.kind === 'conversation' ? r.id === item.id : r.tool === item.tool)
-  if (!refs.value.some(same)) refs.value.push(item.kind === 'conversation'
-    ? { kind: 'conversation', id: item.id, title: item.title }
-    : { kind: 'tool', tool: item.tool })
+  const ref = item.kind === 'conversation' ? { kind: 'conversation', id: item.id, title: item.title }
+    : item.kind === 'skill' ? { kind: 'skill', name: item.name }
+    : item.kind === 'mcp' ? { kind: 'mcp', id: item.id }
+    : { kind: 'tool', tool: item.tool }
+  if (!refs.value.some((r) => refKey(r) === refKey(ref))) refs.value.push(ref)
 }
 
 // 输入、移动光标时重新判断是否处于 @ 查询中
@@ -168,16 +173,20 @@ defineExpose({
           :aria-selected="i === activeIdx"
           @pointerdown.prevent="pickMention(item)"
           @pointermove="activeIdx = i">
-          <ToolIcon :name="item.kind === 'conversation' ? 'get_conversation' : item.tool" />
+          <ToolIcon :name="{ conversation: 'get_conversation', skill: 'read_skill', mcp: 'mcp' }[item.kind] ?? item.tool" />
           <span class="mention-t">{{ item.label }}</span>
           <span v-if="item.desc" class="mention-d">{{ item.desc }}</span>
         </button>
       </template>
-      <div v-if="!items.length" class="mention-none">没有匹配的模块或历史对话</div>
+      <template v-if="!mention.query && (!skills.length || !mcpServers.length)">
+        <div v-if="!skills.length" class="mention-i reserved"><ToolIcon name="read_skill" /><span class="mention-t">技能</span><span class="mention-d">预留，暂未接入</span></div>
+        <div v-if="!mcpServers.length" class="mention-i reserved"><ToolIcon name="mcp" /><span class="mention-t">MCP</span><span class="mention-d">预留，暂未接入</span></div>
+      </template>
+      <div v-if="!items.length && mention.query" class="mention-none">没有匹配的项目</div>
     </div>
 
     <div v-if="refs.length" class="rcards box-refs">
-      <RefCard v-for="(r, i) in refs" :key="r.kind + (r.id || r.tool)" :item="r" removable @remove="removeRef(i)" />
+      <RefCard v-for="(r, i) in refs" :key="refKey(r)" :item="r" removable @remove="removeRef(i)" />
     </div>
     <textarea
       ref="input"
