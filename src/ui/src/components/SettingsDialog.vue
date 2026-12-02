@@ -126,6 +126,7 @@ const probeLine = computed(() => {
   const parts = [`总耗时 ${seconds(r.latencyMs)}`]
   if (r.firstTokenMs !== null) parts.unshift(`首字 ${seconds(r.firstTokenMs)}`)
   parts.push(r.thinking.seen ? `返回思考（${r.thinking.chars} 字）` : '未返回思考')
+  if (r.nonStream) parts.push(`非流式 ${seconds(r.nonStream.latencyMs)}`)
   if (r.usage) parts.push(`${r.usage.inputTokens} 入 / ${r.usage.outputTokens} 出 token`)
   return parts.join(' · ')
 })

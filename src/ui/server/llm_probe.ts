@@ -13,6 +13,8 @@ export interface ProbeResult {
   reply: string
   thinking: { seen: boolean; chars: number }
   usage: { inputTokens: number; outputTokens: number } | null
+  /** 非流式调用（命令审核、对话压缩、总结使用）；流式失败时不再测，为 null。 */
+  nonStream: { ok: boolean; latencyMs: number } | null
   error?: { code: string; status?: number; message: string; hint: string }
 }
 
@@ -67,19 +69,23 @@ export async function probeClient(client: LlmClient, timeoutMs = PROBE_TIMEOUT_M
       0
     )
     const chars = Math.max(thinkingChars, thinkingBlockChars)
+    const streamLatency = Date.now() - startedAt
+    const nonStreamStartedAt = Date.now()
+    const nonStreamError = await checkNonStream(client, timeoutMs)
+    const nonStream = { ok: !nonStreamError, latencyMs: Date.now() - nonStreamStartedAt }
     return {
-      ok: true,
-      latencyMs: Date.now() - startedAt,
+      ok: !nonStreamError,
+      latencyMs: streamLatency,
       firstTokenMs,
       model: response.model || null,
       stopReason: response.stopReason,
       reply: reply.slice(0, 80),
       thinking: { seen: chars > 0, chars },
-      usage: response.usage
+      usage: response.usage,
+      nonStream,
+      ...(nonStreamError ? { error: nonStreamError } : {})
     }
   } catch (error) {
-    const raw = error as { code?: unknown; status?: unknown; message?: unknown }
-    const code = timedOut ? 'timeout' : typeof raw.code === 'string' ? raw.code : 'api'
     return {
       ok: false,
       latencyMs: Date.now() - startedAt,
@@ -89,14 +95,44 @@ export async function probeClient(client: LlmClient, timeoutMs = PROBE_TIMEOUT_M
       reply: '',
       thinking: { seen: thinkingChars > 0, chars: thinkingChars },
       usage: null,
-      error: {
-        code,
-        ...(typeof raw.status === 'number' ? { status: raw.status } : {}),
-        message: timedOut ? '请求超时' : typeof raw.message === 'string' ? raw.message : '请求失败',
-        hint: HINTS[code] ?? ''
-      }
+      nonStream: null,
+      error: toProbeError(error, timedOut)
     }
   } finally {
     clearTimeout(timer)
+  }
+}
+
+/** 非流式再发一条极小请求，使用客户端的默认输出上限（与压缩、总结一致）；失败时返回错误。 */
+async function checkNonStream(client: LlmClient, timeoutMs: number): Promise<ProbeResult['error'] | undefined> {
+  const controller = new AbortController()
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, timeoutMs)
+  try {
+    await client.complete({
+      messages: [{ role: 'user', content: '请只回复 OK。' }],
+      effort: 'low',
+      signal: controller.signal
+    })
+    return undefined
+  } catch (error) {
+    const failure = toProbeError(error, timedOut)
+    return { ...failure, message: `非流式调用失败：${failure.message}` }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function toProbeError(error: unknown, timedOut: boolean): NonNullable<ProbeResult['error']> {
+  const raw = error as { code?: unknown; status?: unknown; message?: unknown }
+  const code = timedOut ? 'timeout' : typeof raw.code === 'string' ? raw.code : 'api'
+  return {
+    code,
+    ...(typeof raw.status === 'number' ? { status: raw.status } : {}),
+    message: timedOut ? '请求超时' : typeof raw.message === 'string' ? raw.message : '请求失败',
+    hint: HINTS[code] ?? ''
   }
 }
