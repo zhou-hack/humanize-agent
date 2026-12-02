@@ -13,6 +13,7 @@ export interface Conversation {
   id: string
   title: string | null
   desc: string | null
+  workspace: string | null
   status: ConversationStatus
   summarizedMsgId: number | null
   createdAt: number
@@ -155,6 +156,26 @@ export class MemoryStore {
     if (result.changes === 0) {
       throw new ToolError('not_found', '会话不存在')
     }
+  }
+
+  setConversationWorkspace(id: string, workspace: string): void {
+    this.db.prepare('UPDATE conversations SET workspace = ? WHERE id = ?').run(workspace, id)
+  }
+
+  /** 仅允许改已归档会话；返回是否命中。 */
+  renameClosedConversation(id: string, title: string): boolean {
+    const result = this.db.prepare(
+      "UPDATE conversations SET title = ? WHERE id = ? AND status = 'closed'"
+    ).run(title, id)
+    return Number(result.changes) > 0
+  }
+
+  /** 仅允许删已归档会话；消息和全文索引随外键与触发器一并清理。 */
+  deleteClosedConversation(id: string): boolean {
+    const result = this.db.prepare(
+      "DELETE FROM conversations WHERE id = ? AND status = 'closed'"
+    ).run(id)
+    return Number(result.changes) > 0
   }
 
   appendMessage(input: AppendMessageInput): StoredMessage {
@@ -404,6 +425,7 @@ export class MemoryStore {
           id TEXT PRIMARY KEY,
           title TEXT,
           "desc" TEXT,
+          workspace TEXT,
           status TEXT NOT NULL CHECK (status IN ('active', 'closed')),
           summarized_msg_id INTEGER,
           created_at INTEGER NOT NULL,
@@ -492,6 +514,11 @@ export class MemoryStore {
     } catch (error) {
       throw new Error('当前 SQLite 构建不支持记忆模块所需的 FTS5 trigram 分词', { cause: error })
     }
+
+    const columns = this.db.prepare('PRAGMA table_info(conversations)').all() as Array<{ name: string }>
+    if (!columns.some((column) => column.name === 'workspace')) {
+      this.db.exec('ALTER TABLE conversations ADD COLUMN workspace TEXT')
+    }
   }
 
   private transaction<T>(operation: () => T): T {
@@ -526,6 +553,7 @@ function mapConversation(row: unknown): Conversation {
     id: value.id as string,
     title: value.title as string | null,
     desc: value.desc as string | null,
+    workspace: (value.workspace as string | null | undefined) ?? null,
     status: value.status as ConversationStatus,
     summarizedMsgId: value.summarized_msg_id as number | null,
     createdAt: value.created_at as number,

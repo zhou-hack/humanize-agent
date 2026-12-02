@@ -27,7 +27,7 @@ const EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'xhigh', 
 type UiSession = Pick<CliSession, 'run' | 'snapshot' | 'cd' | 'setPermission' | 'close'>
 
 export interface UiRuntimeOptions {
-  memory: Pick<MemoryService, 'startNewConversation' | 'store'>
+  memory: Pick<MemoryService, 'startNewConversation' | 'store' | 'currentConversationId'>
   createSession: (
     requestApproval: CommandApprovalHandler,
     askUser: AskUserHandler
@@ -91,6 +91,17 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
   const session = await options.createSession(requestApproval, askUser)
   const staticRoot = options.staticRoot ?? DEFAULT_STATIC_ROOT
 
+  // 会话按最近一次运行所在的工作区归类，供侧栏分组。
+  const recordWorkspace = (): void => {
+    const id = options.memory.currentConversationId
+    if (!id) return
+    try {
+      options.memory.store.setConversationWorkspace(id, session.snapshot().workspace.current_directory)
+    } catch {
+      // 归类失败不影响对话本身
+    }
+  }
+
   const state = (): Record<string, unknown> => ({
     ...session.snapshot(),
     model: options.model ?? null,
@@ -125,6 +136,27 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
             ? { last_message_at: last.lastMessageAt, id: last.id }
             : null
         })
+        return
+      }
+      const historyItemMatch = /^\/api\/history\/([^/]+)$/.exec(url.pathname)
+      if (historyItemMatch && (request.method === 'PATCH' || request.method === 'DELETE')) {
+        let id: string
+        try {
+          id = decodeURIComponent(historyItemMatch[1] as string)
+        } catch {
+          throw new HttpError(400, '历史会话 ID 无效')
+        }
+        if (request.method === 'PATCH') {
+          const body = await readJson(request)
+          const title = typeof body.title === 'string' ? body.title.trim() : ''
+          if (!title || title.length > 100) throw new HttpError(400, '标题需为 1-100 个字符')
+          if (!options.memory.store.renameClosedConversation(id, title)) {
+            throw new HttpError(404, '历史会话不存在')
+          }
+        } else if (!options.memory.store.deleteClosedConversation(id)) {
+          throw new HttpError(404, '历史会话不存在')
+        }
+        sendJson(response, 200, { ok: true })
         return
       }
       const historyMessagesMatch = /^\/api\/history\/([^/]+)\/messages$/.exec(url.pathname)
@@ -250,7 +282,8 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
             setActive: (run) => { active = run },
             clearActive: () => { active = undefined },
             publish,
-            rejectPendingApprovals
+            rejectPendingApprovals,
+            recordWorkspace
           })
         } finally {
           runStarting = false
@@ -302,6 +335,7 @@ interface RunAgentOptions {
   clearActive: () => void
   publish: (event: string, data: unknown) => void
   rejectPendingApprovals: () => void
+  recordWorkspace: () => void
 }
 
 async function runAgent(options: RunAgentOptions): Promise<void> {
@@ -374,6 +408,7 @@ async function runAgent(options: RunAgentOptions): Promise<void> {
     })
   } finally {
     completed = true
+    options.recordWorkspace()
     options.rejectPendingApprovals()
     options.clearActive()
     if (!response.writableEnded) response.end()
@@ -412,6 +447,7 @@ function historyConversation(conversation: Conversation): Record<string, unknown
     id: conversation.id,
     title: conversation.title,
     desc: conversation.desc,
+    workspace: conversation.workspace,
     status: conversation.status,
     created_at: conversation.createdAt,
     last_message_at: conversation.lastMessageAt,
