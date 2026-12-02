@@ -55,7 +55,7 @@ function copyText(text) {
 
     <div v-else-if="msg.kind === 'chip'" class="step-chip"><ToolIcon :name="msg.tool" />{{ msg.text }}</div>
 
-    <details v-else-if="msg.kind === 'thinking'" class="think" :open="thinkOpen" @toggle="thinkOpen = $event.target.open">
+    <details v-else-if="msg.kind === 'thinking'" class="think" :class="{ live: msg.streaming }" :open="thinkOpen" @toggle="thinkOpen = $event.target.open">
       <summary><ToolIcon name="thinking" />{{ msg.streaming ? '思考中…' : '思考过程' }}</summary>
       <div class="think-body">{{ msg.text }}</div>
     </details>

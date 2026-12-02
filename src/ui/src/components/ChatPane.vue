@@ -1,6 +1,7 @@
 <script setup>
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import MessageItem from './MessageItem.vue'
+import ToolIcon from './ToolIcon.vue'
 import Composer from './Composer.vue'
 
 const props = defineProps({
@@ -23,7 +24,26 @@ const SUGGESTIONS = ['拆解并实现功能', '修复报错', '审阅改动', '�
 const scroller = ref(null)
 const composerRef = ref(null)
 
-watch(() => props.msgs, () => {
+// 任务在跑、但模型还没给出任何可见内容时（刚发送、工具结果刚回来、思考刚结束），显示「思考中」占位
+const waiting = computed(() => {
+  if (props.view !== 'chat' || !props.composer.running) return false
+  const list = props.msgs
+  const last = list.at(-1)
+  if (!last) return false
+  if (last.kind === 'user') return true
+  if (last.kind === 'thinking') return !last.streaming
+  if (last.kind === 'chip') {
+    // 同一批并行调用里还有没完成的，就不算在等模型
+    for (let i = list.length - 1; i >= 0 && list[i].kind === 'chip'; i--) {
+      const step = list[i].step
+      if (!step || step.status === 'running' || step.status === 'wait') return false
+    }
+    return true
+  }
+  return false
+})
+
+watch([() => props.msgs, waiting], () => {
   if (props.view !== 'chat') return
   nextTick(() => {
     const el = scroller.value
@@ -65,6 +85,7 @@ defineExpose({
             @decide="(id, ok) => emit('decide', id, ok)"
             @answer="(id, answers) => emit('answer', id, answers)" />
         </TransitionGroup>
+        <div v-if="waiting" class="think-live" role="status"><ToolIcon name="thinking" />思考中…</div>
         <div v-if="view === 'history' && historyLoading && !msgs.length" class="none">正在读取消息…</div>
         <button v-if="view === 'history' && historyHasMore" class="more-btn" :disabled="historyLoading" @click="emit('history-more')">
           {{ historyLoading ? '正在加载…' : '加载后续消息' }}
