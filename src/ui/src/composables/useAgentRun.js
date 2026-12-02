@@ -135,6 +135,23 @@ export function useAgentRun() {
         break
       }
 
+      case 'context_compacting':
+        endThinking()
+        streamingEl = null
+        status.value = '压缩上下文'
+        break
+
+      case 'context_compacted': {
+        const pct = Math.round(ev.before / ev.window * 100)
+        msgs.value.push({
+          id: uid(),
+          kind: 'system',
+          text: `上下文已达 ${pct}%，已压缩较早对话（约 ${formatTokens(ev.before)} → ${formatTokens(ev.after)} tokens）`
+        })
+        status.value = '执行中'
+        break
+      }
+
       case 'run_end':
         finishRun(ev.status, ev.message)
         if (ev.usage) tokens.value += ev.usage.inputTokens + ev.usage.outputTokens
@@ -298,4 +315,8 @@ export function useAgentRun() {
 function formatOutput(value) {
   if (typeof value === 'string') return value
   return JSON.stringify(value, null, 2)
+}
+
+function formatTokens(value) {
+  return value >= 10000 ? `${Math.round(value / 1000)}K` : String(value)
 }

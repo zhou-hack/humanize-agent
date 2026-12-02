@@ -14,7 +14,28 @@ const MODES = [
   { id: 'chat_completions', label: 'Chat Completions' }
 ]
 
-const form = reactive({ provider: 'anthropic', model: '', baseUrl: '', apiKey: '', apiMode: 'responses', maxTokens: 4096 })
+const form = reactive({
+  provider: 'anthropic', model: '', baseUrl: '', apiKey: '', apiMode: 'responses', maxTokens: 4096, contextTokens: 272000
+})
+const CONTEXT_PRESETS = [
+  { label: '128K', value: 128000 },
+  { label: '200K', value: 200000 },
+  { label: '272K', value: 272000 },
+  { label: '400K', value: 400000 },
+  { label: '960K', value: 960000 },
+  { label: '1M', value: 1000000 }
+]
+const unlimited = computed(() => form.maxTokens === null)
+let lastLimit = 4096
+
+function toggleUnlimited() {
+  if (unlimited.value) {
+    form.maxTokens = lastLimit
+  } else {
+    lastLimit = Number(form.maxTokens) || 4096
+    form.maxTokens = null
+  }
+}
 const info = ref(null)
 const loading = ref(false)
 const saving = ref(false)
@@ -47,7 +68,8 @@ watch(() => props.open, async (open) => {
       model: info.value.model,
       baseUrl: info.value.baseUrl,
       apiMode: info.value.apiMode,
-      maxTokens: info.value.maxTokens
+      maxTokens: info.value.maxTokens,
+      contextTokens: info.value.contextTokens
     })
   } catch (err) {
     error.value = err.message
@@ -63,7 +85,11 @@ async function save() {
   saving.value = true
   error.value = ''
   try {
-    const view = await saveLlmSettings({ ...form, maxTokens: Number(form.maxTokens) })
+    const view = await saveLlmSettings({
+      ...form,
+      maxTokens: form.maxTokens === null ? null : Number(form.maxTokens),
+      contextTokens: Number(form.contextTokens)
+    })
     info.value = view
     emit('saved', view)
     emit('close')
@@ -129,10 +155,39 @@ async function save() {
             </div>
           </div>
 
-          <label class="field">
+          <div class="field">
             <span class="field-l">最大输出 token</span>
-            <input v-model="form.maxTokens" class="tx" type="number" min="1" max="1000000" step="1">
-          </label>
+            <div class="inline-row">
+              <input
+                v-model="form.maxTokens"
+                class="tx"
+                type="number"
+                min="1"
+                max="1000000"
+                step="1"
+                :disabled="unlimited"
+                :placeholder="unlimited ? '不限制' : ''">
+              <button type="button" class="pchip" :class="{ on: unlimited }" @click="toggleUnlimited">不限制</button>
+            </div>
+            <span v-if="unlimited && form.provider === 'anthropic'" class="field-h">Anthropic 接口必须带上限，不限制时按 64000 发送。</span>
+          </div>
+
+          <div class="field">
+            <span class="field-l">上下文长度 <em>token</em></span>
+            <input v-model="form.contextTokens" class="tx" type="number" min="8000" max="10000000" step="1000">
+            <div class="presets">
+              <button
+                v-for="p in CONTEXT_PRESETS"
+                :key="p.value"
+                type="button"
+                class="pchip"
+                :class="{ on: Number(form.contextTokens) === p.value }"
+                @click="form.contextTokens = p.value">
+                {{ p.label }}
+              </button>
+            </div>
+            <span class="field-h">用量达到 95% 时，自动把较早的对话压缩成摘要后继续。</span>
+          </div>
 
           <div v-if="error" class="q-err">{{ error }}</div>
           <div v-if="running" class="field-h">任务运行期间不能修改，请等待完成或先中止。</div>
