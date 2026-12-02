@@ -88,7 +88,14 @@ export function useAgentRun() {
           output: '',
           duration: 0
         })
-        msgs.value.push({ id: uid(), kind: 'chip', text: `调用 ${ev.name}`, tool: ev.name })
+        // 聊天里的调用卡片直接引用这一步，结果到达后会随之更新
+        msgs.value.push({
+          id: uid(),
+          kind: 'chip',
+          text: `调用 ${ev.name}`,
+          tool: ev.name,
+          step: steps.value[steps.value.length - 1]
+        })
         break
 
       case 'tool_result': {

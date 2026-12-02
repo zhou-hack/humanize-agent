@@ -3,6 +3,9 @@ import { computed, ref, watch } from 'vue'
 import ApprovalCard from './ApprovalCard.vue'
 import QuestionCard from './QuestionCard.vue'
 import ToolIcon from './ToolIcon.vue'
+import { argSummary } from '../toolSummary'
+
+const STATUS = { running: '执行中', ok: '成功', err: '失败', wait: '等待' }
 import { renderMarkdown } from '../markdown'
 
 const props = defineProps({ msg: { type: Object, required: true } })
@@ -32,6 +35,23 @@ function copyText(text) {
         <svg v-else viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="var(--ok)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
       </button>
     </div>
+
+    <details v-else-if="msg.kind === 'chip' && msg.step" class="call" :class="msg.step.status">
+      <summary>
+        <ToolIcon :name="msg.tool" />
+        <span class="call-name">{{ msg.tool }}</span>
+        <span class="call-arg">{{ argSummary(msg.step.args) }}</span>
+        <span class="st" :class="msg.step.status">{{ STATUS[msg.step.status] }}</span>
+      </summary>
+      <div class="call-body">
+        <div class="lbl">输入</div>
+        <pre>{{ JSON.stringify(msg.step.args, null, 2) }}</pre>
+        <template v-if="msg.step.output">
+          <div class="lbl">输出</div>
+          <pre>{{ msg.step.output }}</pre>
+        </template>
+      </div>
+    </details>
 
     <div v-else-if="msg.kind === 'chip'" class="step-chip"><ToolIcon :name="msg.tool" />{{ msg.text }}</div>
 
