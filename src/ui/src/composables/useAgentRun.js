@@ -1,4 +1,4 @@
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { getState, postJson, streamAgentRun } from '../api'
 
 let seq = 0
@@ -27,6 +27,13 @@ export function useAgentRun() {
   const mode = ref('workspace')
   const modeBusy = ref(false)
   const workspace = ref('')
+  const defaultWorkspace = ref('')
+  const liveTitle = computed(() => {
+    const first = msgs.value.find(m => m.kind === 'user')
+    if (!first) return ''
+    const text = first.text.replace(/\s+/g, ' ').trim()
+    return text.length > 24 ? text.slice(0, 24) + '…' : text
+  })
 
   watch(effort, (value) => {
     try {
@@ -239,10 +246,17 @@ export function useAgentRun() {
     }
   }
 
+  async function newChatIn(path) {
+    if (!(await newChat())) return false
+    if (path && path !== workspace.value) await changeWorkspace(path)
+    return true
+  }
+
   function applyState(state) {
     mode.value = state.permission
     model.value = state.model || ''
     workspace.value = state.workspace.current_directory
+    defaultWorkspace.value = state.workspace.default_directory
     running.value = state.running
   }
 
@@ -276,7 +290,8 @@ export function useAgentRun() {
 
   return {
     msgs, steps, tokens, status, running, newChatBusy, effort, model, mode, modeBusy, workspace,
-    initialize, setMode, run, stop, decide, answerQuestion, changeWorkspace, newChat
+    defaultWorkspace, liveTitle,
+    initialize, setMode, run, stop, decide, answerQuestion, changeWorkspace, newChat, newChatIn
   }
 }
 

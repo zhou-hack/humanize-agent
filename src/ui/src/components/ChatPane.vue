@@ -1,114 +1,95 @@
 <script setup>
-import { ref, watch, nextTick } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import MessageItem from './MessageItem.vue'
-import PermSwitch from './PermSwitch.vue'
-import EffortSlider from './EffortSlider.vue'
+import Composer from './Composer.vue'
 
 const props = defineProps({
+  view: { type: String, default: 'home' },
+  title: { type: String, default: '' },
   msgs: { type: Array, required: true },
-  running: Boolean,
-  newChatBusy: Boolean,
-  collapsed: Boolean,
-  effort: { type: String, default: 'high' },
-  modelName: { type: String, default: '' },
-  mode: { type: String, default: 'workspace' },
-  modeBusy: Boolean,
-  workspace: { type: String, default: '' }
+  sideClosed: Boolean,
+  traceOpen: Boolean,
+  historyLoading: Boolean,
+  historyError: { type: String, default: '' },
+  historyHasMore: Boolean,
+  composer: { type: Object, required: true }
 })
-const emit = defineEmits(['send', 'stop', 'decide', 'answer', 'toggle-bench', 'update:mode', 'update:effort', 'change-workspace'])
+const emit = defineEmits([
+  'send', 'stop', 'decide', 'answer', 'open-side', 'toggle-trace', 'fork',
+  'update:mode', 'update:effort', 'select-workspace', 'history-more', 'history-retry'
+])
 
-const draft = ref('')
-const listEl = ref(null)
-
-function send() {
-  const text = draft.value.trim()
-  if (!text || props.running || props.newChatBusy) return
-  emit('send', text)
-  draft.value = ''
-}
-
-function onEnter(e) {
-  if (e.shiftKey || e.isComposing) return
-  e.preventDefault()
-  send()
-}
+const SUGGESTIONS = ['拆解并实现功能', '修复报错', '审阅改动', '解释代码']
+const scroller = ref(null)
+const composerRef = ref(null)
 
 watch(() => props.msgs, () => {
+  if (props.view !== 'chat') return
   nextTick(() => {
-    const el = listEl.value
+    const el = scroller.value
     if (el) el.scrollTop = el.scrollHeight
   })
 }, { deep: true })
 
-function isLastOfGroup(i) {
-  const m = props.msgs[i]
-  if (!m || (m.kind !== 'user' && m.kind !== 'agent')) return false
-  const next = props.msgs[i + 1]
-  return !next || next.kind !== m.kind
-}
+defineExpose({
+  focus: () => composerRef.value?.focus(),
+  fill: (text) => composerRef.value?.fill(text)
+})
 </script>
 
 <template>
-  <section class="pane">
+  <section class="stage" :data-view="view">
     <header class="head">
-      <span class="dot" :class="{ run: running }"></span>
-      <h1>Agent 对话</h1>
-      <button
-        class="ws"
-        :title="running ? '任务运行期间不能切换工作区' : '点击切换工作区'"
-        :disabled="running || !workspace"
-        @click="emit('change-workspace')">
-        {{ workspace || '正在连接工作区' }}
+      <button v-if="sideClosed" class="ib" title="展开侧栏" aria-label="展开侧栏" @click="emit('open-side')">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
       </button>
-      <button @click="emit('toggle-bench')">{{ collapsed ? '工作台' : '收起' }}</button>
+      <span class="ttl">{{ title }}</span>
+      <span class="grow"></span>
+      <button v-if="view === 'chat'" class="ghost" :class="{ on: traceOpen }" @click="emit('toggle-trace')">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h6"/></svg>
+        执行轨迹
+      </button>
     </header>
 
-    <div class="msgs" ref="listEl">
-      <div class="empty" v-if="!msgs.length">
-        <svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-        <div class="empty-title">开始一个任务</div>
-        <div class="empty-desc">输入任务并发送，右侧会即时显示 Agent 的真实工具调用与执行结果</div>
-      </div>
-      <TransitionGroup name="msg">
-        <MessageItem
-          v-for="(m, i) in msgs"
-          :key="m.id"
-          :msg="m"
-          :is-last="isLastOfGroup(i)"
-          @decide="(id, ok) => emit('decide', id, ok)"
-          @answer="(id, answers) => emit('answer', id, answers)" />
-      </TransitionGroup>
-    </div>
-
-    <div class="composer">
-      <textarea
-        v-model="draft"
-        class="composer-input"
-        placeholder="给 Agent 发送消息…"
-        rows="2"
-        @keydown.enter="onEnter"></textarea>
-      <div class="composer-toolbar">
-        <PermSwitch
-          :mode="mode"
-          :disabled="running || newChatBusy || modeBusy"
-          @update:mode="m => emit('update:mode', m)" />
-        <span class="grow"></span>
-        <EffortSlider
-          :effort="effort"
-          :disabled="running || newChatBusy"
-          :model-name="modelName"
-          @update:effort="value => emit('update:effort', value)" />
-        <button
-          class="composer-send"
-          :class="running ? 'danger' : 'primary'"
-          :title="running ? '中止' : '发送'"
-          :aria-label="running ? '中止' : '发送'"
-          :disabled="newChatBusy || (!running && !draft.trim())"
-          @click="running ? emit('stop') : send()">
-          <svg v-if="!running" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
-          <svg v-else class="icon" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
+    <div v-if="view !== 'home'" ref="scroller" class="scroll">
+      <div class="thread">
+        <div v-if="view === 'history' && historyError" class="side-err">
+          <span>{{ historyError }}</span>
+          <button class="link" @click="emit('history-retry')">重试</button>
+        </div>
+        <TransitionGroup name="msg">
+          <MessageItem
+            v-for="m in msgs"
+            :key="m.id"
+            :msg="m"
+            @decide="(id, ok) => emit('decide', id, ok)"
+            @answer="(id, answers) => emit('answer', id, answers)" />
+        </TransitionGroup>
+        <div v-if="view === 'history' && historyLoading && !msgs.length" class="none">正在读取消息…</div>
+        <button v-if="view === 'history' && historyHasMore" class="more-btn" :disabled="historyLoading" @click="emit('history-more')">
+          {{ historyLoading ? '正在加载…' : '加载后续消息' }}
         </button>
       </div>
+    </div>
+
+    <div v-if="view !== 'history'" class="dock">
+      <h1 class="hero">想让 Agent 做什么？</h1>
+      <Composer
+        ref="composerRef"
+        v-bind="composer"
+        @send="text => emit('send', text)"
+        @stop="emit('stop')"
+        @update:mode="value => emit('update:mode', value)"
+        @update:effort="value => emit('update:effort', value)"
+        @select-workspace="path => emit('select-workspace', path)" />
+      <div class="chips">
+        <button v-for="s in SUGGESTIONS" :key="s" @click="composerRef?.fill(s)">{{ s }}</button>
+      </div>
+    </div>
+
+    <div v-else class="ro">
+      只读历史对话，不能继续或修改
+      <button class="btn" @click="emit('fork')">基于此对话开启新对话</button>
     </div>
   </section>
 </template>

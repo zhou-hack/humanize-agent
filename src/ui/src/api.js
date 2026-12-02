@@ -34,6 +34,20 @@ export async function postJson(path, body = {}) {
   return expectJson(response)
 }
 
+export async function renameHistory(id, title) {
+  const response = await fetch(`/api/history/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title })
+  })
+  return expectJson(response)
+}
+
+export async function deleteHistory(id) {
+  const response = await fetch(`/api/history/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  return expectJson(response)
+}
+
 export async function streamAgentRun(text, { signal, effort, onEvent }) {
   const response = await fetch('/api/runs', {
     method: 'POST',

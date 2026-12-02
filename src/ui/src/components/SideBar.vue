@@ -1,0 +1,191 @@
+<script setup>
+import { nextTick, ref } from 'vue'
+import ContextMenu from './ContextMenu.vue'
+
+const props = defineProps({
+  groups: { type: Array, required: true },
+  activeId: { type: String, default: '' },
+  running: Boolean,
+  busy: Boolean,
+  sort: { type: String, default: 'recent' },
+  loading: Boolean,
+  hasMore: Boolean,
+  error: { type: String, default: '' }
+})
+const emit = defineEmits([
+  'new-chat', 'search', 'collapse', 'open', 'open-live', 'new-in',
+  'rename', 'remove', 'sort', 'theme', 'more', 'retry'
+])
+
+const shut = ref(new Set())
+const renamingId = ref('')
+const renameText = ref('')
+const renameInput = ref(null)
+const setRenameInput = (el) => { renameInput.value = el }
+const menu = ref({ open: false, anchor: null, items: [], kind: '', target: null })
+
+function toggleGroup(key) {
+  const next = new Set(shut.value)
+  next.has(key) ? next.delete(key) : next.add(key)
+  shut.value = next
+}
+
+function openItemMenu(event, conversation) {
+  event.stopPropagation()
+  menu.value = {
+    open: true,
+    anchor: event.currentTarget,
+    kind: 'item',
+    target: conversation,
+    items: [
+      { key: 'rename', label: '重命名' },
+      { key: 'remove', label: '删除', danger: true, confirm: true }
+    ]
+  }
+}
+
+function openSortMenu(event) {
+  event.stopPropagation()
+  menu.value = {
+    open: true,
+    anchor: event.currentTarget,
+    kind: 'sort',
+    target: null,
+    items: [
+      { header: '排序' },
+      { key: 'recent', label: '最近优先', checked: props.sort === 'recent' },
+      { key: 'name', label: '按名称', checked: props.sort === 'name' }
+    ]
+  }
+}
+
+async function onMenuSelect(key) {
+  const { kind, target } = menu.value
+  if (kind === 'sort') {
+    emit('sort', key)
+  } else if (key === 'rename') {
+    renamingId.value = target.id
+    renameText.value = target.title || ''
+    await nextTick()
+    renameInput.value?.focus()
+    renameInput.value?.select()
+  } else if (key === 'remove') {
+    emit('remove', target)
+  }
+}
+
+function commitRename(conversation) {
+  if (renamingId.value !== conversation.id) return
+  const title = renameText.value.trim()
+  renamingId.value = ''
+  if (title && title !== conversation.title) emit('rename', { conversation, title })
+}
+function cancelRename() {
+  renamingId.value = ''
+}
+</script>
+
+<template>
+  <div class="si">
+    <div class="side-top">
+      <span class="logo">humanize</span>
+      <span class="grow"></span>
+      <button class="ib" title="收起侧栏" aria-label="收起侧栏" @click="emit('collapse')">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
+      </button>
+    </div>
+
+    <button class="nav" :disabled="running || busy" @click="emit('new-chat')">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      新对话
+    </button>
+    <button class="nav" @click="emit('search')">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      搜索<span class="kbd">Ctrl K</span>
+    </button>
+
+    <div class="side-scroll">
+      <div class="sec">工作区</div>
+      <div v-if="error" class="side-err">
+        <span>{{ error }}</span>
+        <button class="link" @click="emit('retry')">重试</button>
+      </div>
+
+      <div v-for="group in groups" :key="group.key" class="grp" :class="{ shut: shut.has(group.key) }">
+        <div class="gr">
+          <button class="gh" :title="group.path || ''" @click="toggleGroup(group.key)">
+            <svg class="chev" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+            <span class="gh-name">{{ group.name }}</span>
+            <i v-if="group.isCurrent" class="cur" title="当前工作区"></i>
+          </button>
+          <div class="acts">
+            <button class="ib sm" title="排序" aria-label="排序" @click="openSortMenu($event)">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16M7 12h10M10 17h4"/></svg>
+            </button>
+            <button
+              class="ib sm"
+              :title="group.path ? `在 ${group.name} 中新对话` : '无法确定工作区路径'"
+              :aria-label="`在 ${group.name} 中新对话`"
+              :disabled="running || busy || !group.path"
+              @click.stop="emit('new-in', group.path)">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="items">
+          <div v-if="!group.items.length" class="empty-g">还没有对话</div>
+          <div
+            v-for="item in group.items"
+            :key="item.id"
+            class="item"
+            :class="{ on: activeId === item.id, menu: menu.open && menu.target?.id === item.id, locked: running && !item.live }"
+            role="button"
+            tabindex="0"
+            @click="item.live ? emit('open-live') : emit('open', item.conversation)"
+            @keydown.enter="item.live ? emit('open-live') : emit('open', item.conversation)">
+            <input
+              v-if="renamingId === item.id"
+              :ref="setRenameInput"
+              v-model="renameText"
+              class="rn"
+              maxlength="100"
+              @click.stop
+              @keydown.enter.stop.prevent="commitRename(item.conversation)"
+              @keydown.esc.stop.prevent="cancelRename"
+              @blur="commitRename(item.conversation)">
+            <span v-else class="t">{{ item.title }}</span>
+            <template v-if="renamingId !== item.id">
+              <i v-if="item.live" class="live" :class="{ idle: !running }"></i>
+              <template v-else>
+                <small>{{ item.time }}</small>
+                <button class="more" title="更多" aria-label="更多" @click="openItemMenu($event, item.conversation)">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+                </button>
+              </template>
+            </template>
+          </div>
+        </div>
+      </div>
+
+      <button v-if="hasMore" class="more-btn" :disabled="loading" @click="emit('more')">
+        {{ loading ? '正在加载…' : '加载更多' }}
+      </button>
+    </div>
+
+    <div class="side-foot">
+      <span class="me">Jinbin<small>本机</small></span>
+      <span class="grow"></span>
+      <button class="ib" title="切换深浅色" aria-label="切换深浅色" @click="emit('theme')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      </button>
+    </div>
+
+    <ContextMenu
+      :open="menu.open"
+      :anchor="menu.anchor"
+      :items="menu.items"
+      @select="onMenuSelect"
+      @close="menu = { ...menu, open: false }" />
+  </div>
+</template>

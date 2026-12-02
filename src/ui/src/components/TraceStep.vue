@@ -11,14 +11,13 @@ const args = computed(() => JSON.stringify(props.step.args, null, 2))
 </script>
 
 <template>
-  <article class="step" :class="{ open, pulse: step.status === 'wait' }">
-    <button class="step-head" @click="open = !open">
-      <span class="badge" :class="step.status">{{ label }}</span>
+  <article class="tstep" :class="{ open, pulse: step.status === 'wait' }">
+    <button class="tstep-head" @click="open = !open">
+      <span class="st" :class="step.status">{{ label }}</span>
       <span class="name">{{ step.name }}</span>
-      <span class="dur">{{ step.duration ? step.duration + ' ms' : '' }}</span>
-      <span class="chev">›</span>
+      <svg class="chev" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
     </button>
-    <div class="step-body">
+    <div class="tstep-body">
       <div>
         <div class="lbl">输入</div>
         <pre>{{ args }}</pre>

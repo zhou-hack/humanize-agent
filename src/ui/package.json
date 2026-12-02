@@ -9,6 +9,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource/inter": "^5.3.0",
+    "@fontsource/newsreader": "^5.3.0",
+    "@fontsource/noto-serif-sc": "^5.3.1",
     "marked": "^18.1.2",
     "sanitize-html": "^2.18.1",
     "vue": "^3.5.0"

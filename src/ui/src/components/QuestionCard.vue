@@ -2,6 +2,7 @@
 import { computed, reactive } from 'vue'
 
 const OTHER = '\u0000other'
+const KINDS = { single: '单选', multiple: '多选', boolean: '是非', text: '输入' }
 
 const props = defineProps({ msg: { type: Object, required: true } })
 const emit = defineEmits(['answer', 'dismiss'])
@@ -18,11 +19,6 @@ const title = computed(() => {
   if (props.msg.resolved === 'dismissed') return '已跳过'
   return props.msg.title || 'Agent 想向你确认'
 })
-const tone = computed(() => props.msg.resolved === 'answered' ? 'ok' : props.msg.resolved ? 'err' : 'wait')
-
-function isOptional(q) {
-  return q.required === false
-}
 
 function valueOf(q) {
   const raw = form[q.id]
@@ -36,12 +32,17 @@ function valueOf(q) {
 }
 
 const missing = computed(() =>
-  props.msg.questions.some(q => !isOptional(q) && valueOf(q) === null)
+  props.msg.questions.some(q => q.required !== false && valueOf(q) === null)
 )
 
 function submit() {
-  if (missing.value || props.msg.resolved) return
+  if (missing.value || props.msg.resolved || props.msg.submitting) return
   emit('answer', props.msg.questions.map(q => ({ id: q.id, value: valueOf(q) })))
+}
+
+function focusOther(q) {
+  if (q.type === 'single') form[q.id] = OTHER
+  else if (!form[q.id].includes(OTHER)) form[q.id].push(OTHER)
 }
 
 function display(value) {
@@ -57,67 +58,71 @@ const summary = computed(() => (props.msg.answers ?? []).map(a => ({
 </script>
 
 <template>
-  <b :class="tone">{{ title }}</b>
-  <span class="tag">ask_user</span>
-
-  <template v-if="msg.resolved === 'answered'">
-    <div v-for="item in summary" :key="item.question" class="q-sum">
-      <div class="lbl" style="padding:6px 0 0">{{ item.question }}</div>
-      <div>{{ item.value }}</div>
+  <div class="qcard" :class="{ done: msg.resolved, warn: !msg.resolved }">
+    <div class="qhead">
+      {{ title }}
+      <span class="tag">ask_user</span>
     </div>
-  </template>
 
-  <template v-else-if="!msg.resolved">
-    <fieldset v-for="q in msg.questions" :key="q.id" class="q-item">
-      <legend>
-        {{ q.question }}
-        <span class="q-kind">{{ { single: '单选', multiple: '多选', boolean: '是非', text: '输入' }[q.type] }}<template v-if="isOptional(q)">·可选</template></span>
-      </legend>
-
-      <template v-if="q.type === 'single' || q.type === 'multiple'">
-        <label v-for="o in q.options" :key="o.label" class="q-opt">
-          <input
-            :type="q.type === 'single' ? 'radio' : 'checkbox'"
-            :name="`${msg.callId}-${q.id}`"
-            :value="o.label"
-            v-model="form[q.id]" />
-          <span>{{ o.label }}<small v-if="o.description">{{ o.description }}</small></span>
-        </label>
-        <label v-if="q.allow_other" class="q-opt">
-          <input
-            :type="q.type === 'single' ? 'radio' : 'checkbox'"
-            :name="`${msg.callId}-${q.id}`"
-            :value="OTHER"
-            v-model="form[q.id]" />
-          <span>其他</span>
-          <input
-            v-model="others[q.id]"
-            class="q-text"
-            type="text"
-            maxlength="500"
-            placeholder="自定义答案"
-            @focus="q.type === 'single' ? form[q.id] = OTHER : (form[q.id].includes(OTHER) || form[q.id].push(OTHER))" />
-        </label>
-      </template>
-
-      <div v-else-if="q.type === 'boolean'" class="row">
-        <button type="button" :class="{ primary: form[q.id] === true }" @click="form[q.id] = true">是</button>
-        <button type="button" :class="{ primary: form[q.id] === false }" @click="form[q.id] = false">否</button>
+    <template v-if="msg.resolved === 'answered'">
+      <div v-for="item in summary" :key="item.question" class="sum">
+        {{ item.question }}
+        <div>{{ item.value }}</div>
       </div>
+    </template>
 
-      <textarea
-        v-else
-        v-model="form[q.id]"
-        class="q-text"
-        rows="2"
-        maxlength="2000"
-        :placeholder="q.placeholder || '请输入…'"></textarea>
-    </fieldset>
+    <template v-else-if="!msg.resolved">
+      <fieldset v-for="q in msg.questions" :key="q.id" class="q">
+        <legend>
+          {{ q.question }}
+          <small>{{ KINDS[q.type] }}<template v-if="q.required === false"> · 可选</template></small>
+        </legend>
 
-    <div v-if="msg.error" class="lbl err" style="padding:4px 0">{{ msg.error }}</div>
-    <div class="row">
-      <button class="primary" :disabled="missing || msg.submitting" @click="submit">提交回答</button>
-      <button @click="emit('dismiss')">跳过</button>
-    </div>
-  </template>
+        <template v-if="q.type === 'single' || q.type === 'multiple'">
+          <label v-for="o in q.options" :key="o.label" class="ro-opt">
+            <input
+              v-model="form[q.id]"
+              :type="q.type === 'single' ? 'radio' : 'checkbox'"
+              :name="`${msg.callId}-${q.id}`"
+              :value="o.label">
+            <span>{{ o.label }}<small v-if="o.description">{{ o.description }}</small></span>
+          </label>
+          <label v-if="q.allow_other" class="ro-opt">
+            <input
+              v-model="form[q.id]"
+              :type="q.type === 'single' ? 'radio' : 'checkbox'"
+              :name="`${msg.callId}-${q.id}`"
+              :value="OTHER">
+            <span>其他</span>
+            <input
+              v-model="others[q.id]"
+              class="tx inline"
+              type="text"
+              maxlength="500"
+              placeholder="自定义答案"
+              @focus="focusOther(q)">
+          </label>
+        </template>
+
+        <div v-else-if="q.type === 'boolean'" class="yn">
+          <button type="button" :class="{ on: form[q.id] === true }" @click="form[q.id] = true">是</button>
+          <button type="button" :class="{ on: form[q.id] === false }" @click="form[q.id] = false">否</button>
+        </div>
+
+        <textarea
+          v-else
+          v-model="form[q.id]"
+          class="tx"
+          rows="2"
+          maxlength="2000"
+          :placeholder="q.placeholder || '请输入…'"></textarea>
+      </fieldset>
+
+      <div v-if="msg.error" class="q-err">{{ msg.error }}</div>
+      <div class="qact">
+        <button class="btn pri" :disabled="missing || msg.submitting" @click="submit">提交回答</button>
+        <button class="btn" :disabled="msg.submitting" @click="emit('dismiss')">跳过</button>
+      </div>
+    </template>
+  </div>
 </template>
