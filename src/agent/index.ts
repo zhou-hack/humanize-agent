@@ -55,6 +55,8 @@ export type AgentEvent =
   | { type: 'thinking_delta'; text: string }
   | { type: 'tool_call'; round: number; call: ToolCall }
   | { type: 'tool_result'; round: number; toolUseId: string; result: ToolResult }
+  /** 一次流式 LLM 调用结束后的生成速度素材：输出 token 数与「首个增量到达 → 调用结束」的毫秒数。 */
+  | { type: 'llm_speed'; outputTokens: number; generationMs: number }
   | { type: 'context_compacting'; percent: number }
   | { type: 'context_compacted'; before: number; after: number; window: number }
 
@@ -410,14 +412,24 @@ ${note}`
     onEvent: AgentRunOptions['onEvent'],
     signal: AbortSignal
   ): Promise<LlmResponse> {
+    let firstDeltaAt: number | null = null
+    const markDelta = (): void => { firstDeltaAt ??= performance.now() }
     const pending = onEvent
       ? this.options.llm.stream(
           request,
-          (text) => onEvent({ type: 'text_delta', text }),
-          (text) => onEvent({ type: 'thinking_delta', text })
+          (text) => { markDelta(); onEvent({ type: 'text_delta', text }) },
+          (text) => { markDelta(); onEvent({ type: 'thinking_delta', text }) }
         )
       : this.options.llm.complete(request)
-    return waitFor(pending, signal)
+    const response = await waitFor(pending, signal)
+    if (onEvent && firstDeltaAt !== null) {
+      onEvent({
+        type: 'llm_speed',
+        outputTokens: response.usage.outputTokens,
+        generationMs: performance.now() - firstDeltaAt
+      })
+    }
+    return response
   }
 }
 

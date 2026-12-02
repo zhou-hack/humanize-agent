@@ -214,6 +214,7 @@ export async function runRepl(options: ReplOptions): Promise<void> {
           output.write(event.text)
           return
         }
+        if (event.type === 'llm_speed') return
         if (event.type === 'tool_call') {
           toolNames.set(event.call.id, event.call.name)
           writeTool(`${event.call.name} 开始`)

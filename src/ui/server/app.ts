@@ -423,6 +423,9 @@ async function runAgent(options: RunAgentOptions): Promise<void> {
       case 'thinking_delta':
         options.publish('thinking_delta', { text: event.text })
         break
+      case 'llm_speed':
+        options.publish('llm_speed', { outputTokens: event.outputTokens, generationMs: event.generationMs })
+        break
       case 'tool_call':
         options.publish('tool_call', {
           callId: event.call.id,
