@@ -14,7 +14,8 @@ const props = defineProps({
   modeBusy: Boolean,
   workspace: { type: String, default: '' },
   effort: { type: String, default: 'high' },
-  modelName: { type: String, default: '' }
+  modelName: { type: String, default: '' },
+  speed: { type: Number, default: null }
 })
 const emit = defineEmits(['send', 'stop', 'update:mode', 'update:effort', 'select-workspace'])
 
@@ -128,6 +129,7 @@ defineExpose({
 
       <span class="grow"></span>
       <span v-if="modelName" class="model">{{ modelName }}</span>
+      <span v-if="speed" class="model speed" title="最近一次生成速度">{{ speed }} token/s</span>
 
       <Popover :open="openPop === 'eff'" align="right" width="300px" @close="close('eff')">
         <template #trigger>

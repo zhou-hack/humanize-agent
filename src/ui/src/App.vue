@@ -12,7 +12,7 @@ import { useTheme } from './composables/useTheme'
 import { useToast } from './composables/useToast'
 
 const {
-  msgs, steps, tokens, status, running, newChatBusy, effort, model, mode, modeBusy,
+  msgs, steps, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy,
   workspace, liveTitle,
   initialize, setMode, run, stop, decide, answerQuestion, changeWorkspace, newChatIn
 } = useAgentRun()
@@ -87,7 +87,8 @@ const composerProps = computed(() => ({
   modeBusy: modeBusy.value,
   workspace: workspace.value,
   effort: effort.value,
-  modelName: model.value
+  modelName: model.value,
+  speed: speed.value
 }))
 
 async function guard(action, failure) {

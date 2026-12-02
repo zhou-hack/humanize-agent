@@ -24,6 +24,10 @@ export function useAgentRun() {
   const newChatBusy = ref(false)
   const effort = ref(readStoredEffort())
   const model = ref('')
+  // 最近一次生成速度（token/s）：按本次任务累计的输出 token 数 ÷ 累计生成耗时
+  const speed = ref(null)
+  let speedTokens = 0
+  let speedMs = 0
   const mode = ref('workspace')
   const modeBusy = ref(false)
   const workspace = ref('')
@@ -57,6 +61,14 @@ export function useAgentRun() {
       case 'run_start':
         running.value = true
         status.value = '执行中'
+        speedTokens = 0
+        speedMs = 0
+        break
+
+      case 'llm_speed':
+        speedTokens += ev.outputTokens
+        speedMs += ev.generationMs
+        if (speedTokens > 0 && speedMs >= 200) speed.value = Math.round(speedTokens / (speedMs / 1000))
         break
 
       case 'thinking_delta':
@@ -313,7 +325,7 @@ export function useAgentRun() {
   }
 
   return {
-    msgs, steps, tokens, status, running, newChatBusy, effort, model, mode, modeBusy, workspace,
+    msgs, steps, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy, workspace,
     defaultWorkspace, liveTitle,
     initialize, setMode, run, stop, decide, answerQuestion, changeWorkspace, newChat, newChatIn
   }

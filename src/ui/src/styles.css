@@ -139,6 +139,7 @@ pre{margin:0}
 .chip.ultra b{color:var(--ultra)}
 .chip .chev{transition:transform .2s var(--ease-out)}
 .chip.open .chev{transform:rotate(180deg)}
+.model.speed{font-variant-numeric:tabular-nums;padding-left:0}
 .model{font-size:12.5px;color:var(--muted);padding:0 8px;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .send{width:34px;height:34px;border-radius:10px;background:var(--accent-fill);color:#fff;display:grid;place-items:center;margin-left:4px;transition:background-color .2s,transform .12s var(--ease-spring)}
 .send:hover:not(:disabled){filter:brightness(1.06)}
@@ -228,7 +229,7 @@ pre{margin:0}
 .call>summary{display:flex;align-items:center;gap:0;padding:6px 10px;cursor:pointer;user-select:none;list-style:none;min-width:0}
 .call>summary::-webkit-details-marker{display:none}
 .call>summary:hover{background:var(--hover);border-radius:10px}
-.call-name{flex:none;font:12.5px ui-monospace,Menlo,Consolas,monospace;color:var(--text)}
+.call-name{flex:none;font-size:12.5px;font-weight:500;color:var(--text)}
 .call-arg{flex:1;min-width:0;margin:0 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px ui-monospace,Menlo,Consolas,monospace}
 .call .st{flex:none}
 .call-body{border-top:1px solid var(--line)}

@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import ApprovalCard from './ApprovalCard.vue'
 import QuestionCard from './QuestionCard.vue'
 import ToolIcon from './ToolIcon.vue'
-import { argSummary } from '../toolSummary'
+import { argSummary, toolLabel } from '../toolSummary'
 
 const STATUS = { running: '执行中', ok: '成功', err: '失败', wait: '等待' }
 import { renderMarkdown } from '../markdown'
@@ -39,7 +39,7 @@ function copyText(text) {
     <details v-else-if="msg.kind === 'chip' && msg.step" class="call" :class="msg.step.status">
       <summary>
         <ToolIcon :name="msg.tool" />
-        <span class="call-name">{{ msg.tool }}</span>
+        <span class="call-name" :title="msg.tool">{{ toolLabel(msg.tool) }}</span>
         <span class="call-arg">{{ argSummary(msg.step.args) }}</span>
         <span class="st" :class="msg.step.status">{{ STATUS[msg.step.status] }}</span>
       </summary>
