@@ -17,6 +17,8 @@ const PROMPT_FILES = {
   'session/permission-notice': 'session.md#permission-notice',
   'session/tool-round-limit': 'session.md#tool-round-limit',
   'session/tool-failure-limit': 'session.md#tool-failure-limit',
+  'session/tool-budget': 'session.md#tool-budget',
+  'session/tool-limit-reached': 'session.md#tool-limit-reached',
   'session/context-summary': 'session.md#context-summary',
   'task/summarize': 'task/summarize.md',
   'task/compact': 'task/compact.md',

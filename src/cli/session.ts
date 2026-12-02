@@ -1,7 +1,14 @@
 import { mkdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { Agent, MAX_TOOL_ROUNDS, type AgentRunOptions, type AgentRunResult } from '../agent/index.js'
+import {
+  Agent,
+  MAX_PARALLEL_TOOL_CALLS,
+  MAX_TOOL_CALLS,
+  MAX_TOOL_ROUNDS,
+  type AgentRunOptions,
+  type AgentRunResult
+} from '../agent/index.js'
 import type { LlmClient } from '../llm/types.js'
 import { renderPrompt } from '../prompt/loader.js'
 import { createMemoryTools, type MemoryService } from '../memory/index.js'
@@ -177,7 +184,11 @@ async function buildAgent(
       ? renderPrompt('init/permission-approval-judge')
       : renderPrompt('init/permission-approval')
   const workspaceContext = renderPrompt('init/workspace', { currentDirectory, permissionContext })
-  const toolUseGuide = renderPrompt('init/tool-guide', { maxToolRounds: MAX_TOOL_ROUNDS })
+  const toolUseGuide = renderPrompt('init/tool-guide', {
+    maxToolRounds: MAX_TOOL_ROUNDS,
+    maxToolCalls: MAX_TOOL_CALLS,
+    maxParallel: MAX_PARALLEL_TOOL_CALLS
+  })
   const requirementGuide = renderPrompt(
     options.askUser ? 'init/requirement-breakdown-ask' : 'init/requirement-breakdown'
   )

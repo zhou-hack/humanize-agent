@@ -79,7 +79,7 @@ src/
 | 记忆 `memory` | 已完成 | 三级记忆、SQLite 持久化、增量总结、表情包、8 个原生工具 |
 | 工具调用 `tool_calling` | 已完成 | 注册校验调度、10 个文件工具、三档权限命令工具、Tavily `web_search`、工作区管理 |
 | LLM 适配 `llm` | 已完成 | Anthropic、OpenAI Responses、OpenAI Chat Completions，统一协议与五档 effort 映射 |
-| Agent 主循环 `agent` | 已完成 | 串联记忆、LLM 与工具，支持 8 轮工具、取消、恢复和上下文预算 |
+| Agent 主循环 `agent` | 已完成 | 串联记忆、LLM 与工具，支持 8 轮工具与 20 次调用硬限制、取消、恢复和上下文预算 |
 | 提示词资源 `prompt` | 已完成 | 初始化与对话注入分别集中于 `init.md`、`session.md`，独立任务使用 `task/`，构建同步到 `dist/prompt` |
 | CLI 对话入口 `cli` | 已完成 | 连续对话、流式输出、`/cd` 工作区切换、两档权限与命令审批 |
 | Web UI `ui` | 已完成 | Vue 3 + 本机 Node 服务，真实 Agent SSE、工具轨迹、审批、停止、严格归档新对话、只读历史、权限与工作区切换、安全 Markdown，生产静态托管 |
@@ -135,6 +135,7 @@ src/
 - Agent 单次请求串联记忆加载、LLM、工具执行、结果回传与消息落库，支持最大 8 批工具、取消超时、串行请求和中断恢复。流式事件包含 `text_delta`、`thinking_delta`、`tool_call`、`tool_result`；思考块随助手消息落库，但不进入全文索引和历史摘要文本，CLI 不显示思考内容。单次 `AgentRunOptions.effort` 会贯穿该运行的全部工具轮与最终请求，不写入历史消息，排队或后续运行不继承。
 - 每条新用户消息在发往 LLM 前注入 `[运行环境当前时间：本地 ISO 时间（时区）]`，格式包含年月日、时分秒、UTC 偏移和 IANA 时区名称；每次用户输入重新取值，后续工具轮保留该次时间上下文。SQLite、会话恢复、摘要和长期记忆仍保存用户原文，不写入时间前缀。
 - 人工审批期间暂停 Agent 总超时，嵌套审批按深度配对；恢复后沿用剩余预算，不重置完整超时，外部取消仍然有效。审批自身与工具执行超时继续生效。
+- 工具硬限制（`src/agent/tool_limits.ts`）：一次任务最多 8 轮、共 20 次实际执行的调用，单批并行不超过 6 个；超出的调用不执行，但仍返回 `limit_exceeded` 错误结果，保证每个 `tool_use` 都有对应的 `tool_result`。相同工具加相同参数（键顺序无关）第二次不再执行，并带回上次结果；可重试的失败（如超时）允许再试一次。每批结果后向模型附一行剩余预算（只发给模型、不入库）。轮数或次数用尽后的收尾请求不再提供工具；模型仍请求工具时丢弃这些调用、用它已给出的文字作答（无文字则给出“请回复继续”的兜底），不再抛错丢掉整次任务。可通过 `AgentOptions.toolLimits` 覆盖。
 - 工具失败刹车：连续 3 批工具调用全部失败后，下一次请求不再提供工具，并用 `session/tool-failure-limit` 提示要求模型停止重试、如实说明失败原因和已尝试的做法；中途只要有一批成功，计数清零。它与 8 轮上限并存，先到先触发。
 - 默认上下文预算为 10 万字符，优先压缩旧工具结果并保持调用配对；原始 SQLite 消息不修改。
 - `npm run cli` 构建并启动交互 CLI。默认工作区：Windows 为 `~/Documents/humanize-agent-work`，Linux/macOS 为 `~/humanize-agent-work`，启动时自动创建。
@@ -150,7 +151,7 @@ src/
 - 固定系统提示与注入包装统一放在 `src/prompt/**/*.md`，动态工作区路径、权限模式、Skill 索引、记忆正文、用户消息和待审命令仍由代码生成，不将运行时数据写回模板。
 - `init.md` 集中保存 Agent/会话初始化内容：默认系统提示、四种权限上下文、工作区状态、工具调用规则、Skill 索引及核心/最近记忆包装；`session.md` 集中保存每条用户输入的时间前缀、一次性权限通知和最终工具轮限制。两个文件均通过 `## 模板名` 二级标题划分区块；`task/` 保存会话摘要与命令安全审核的独立任务提示。
 - `renderPrompt` 按固定名称同步读取并缓存源文件和模板，合并文件只提取目标标题下的内容，仅支持 `{{variable}}` 单次替换，缺少变量立即报错，不引入条件、循环或异步模板引擎。CLI/WebUI、Agent、Skill、最近记忆、摘要和命令审核均通过同一入口加载，原有 system 拼接顺序、消息角色、权限通知入库及时间前缀不入库语义保持不变。
-- 后端构建除内置 Skill/MCP 资源外，还将 4 份 Markdown（共 16 个命名模板）复制到 `dist/prompt/`，复制前清理旧的 `init/`、`session/` 分散目录以避免已删除文件残留，同时保留编译后的加载器；加载器基于 `import.meta.url` 定位资源，生产运行不依赖 `src` 或当前工作目录。
+- 后端构建除内置 Skill/MCP 资源外，还将 4 份 Markdown（共 18 个命名模板）复制到 `dist/prompt/`，复制前清理旧的 `init/`、`session/` 分散目录以避免已删除文件残留，同时保留编译后的加载器；加载器基于 `import.meta.url` 定位资源，生产运行不依赖 `src` 或当前工作目录。
 - README 的提示词章节以 **Everything can be configured** 强调可直接调整初始化与对话注入，并嵌入 `docs/screenshots/memory.init.png`、`docs/screenshots/memory.session.png` 两张实际配置截图。
 
 ### Web UI

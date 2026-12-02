@@ -24,10 +24,12 @@ import {
   prependSummary,
   renderTranscript
 } from './compact.js'
+import { DEFAULT_TOOL_LIMITS, ToolBudget, type ToolLimits } from './tool_limits.js'
+
+export { MAX_PARALLEL_TOOL_CALLS, MAX_TOOL_CALLS, MAX_TOOL_ROUNDS } from './tool_limits.js'
 
 export const DEFAULT_AGENT_TIMEOUT_MS = 120_000
 export const DEFAULT_MAX_CONTEXT_CHARS = 100_000
-export const MAX_TOOL_ROUNDS = 8
 /** 连续这么多批工具调用全部失败后，不再给工具，要求模型直接说明情况。 */
 export const MAX_FAILED_TOOL_BATCHES = 3
 
@@ -66,6 +68,8 @@ export interface AgentOptions {
   maxContextChars?: number
   /** 返回模型上下文窗口（token）；用量达 95% 时自动压缩较早的对话。每次运行前读取，可随设置热更新。 */
   contextTokens?: () => number | undefined
+  /** 覆盖一次任务内的工具轮数、总调用次数与单批并行数上限。 */
+  toolLimits?: Partial<ToolLimits>
 }
 
 export interface AgentRunOptions {
@@ -177,10 +181,11 @@ export class Agent {
 
       let toolRounds = 0
       let failedBatches = 0
+      const budget = new ToolBudget({ ...DEFAULT_TOOL_LIMITS, ...this.options.toolLimits })
       while (true) {
         throwIfAborted(signal)
         const failureStop = failedBatches >= MAX_FAILED_TOOL_BATCHES
-        const finalizing = toolRounds >= MAX_TOOL_ROUNDS || failureStop
+        const finalizing = toolRounds >= budget.limits.maxRounds || budget.exhausted || failureStop
         await this.compactIfNeeded(runOptions.onEvent, signal)
         const request: LlmRequest = {
           messages: limitContextMessages(this.messages, this.limitChars()),
@@ -189,7 +194,11 @@ export class Agent {
           ...(runOptions.effort !== undefined ? { effort: runOptions.effort } : {}),
           signal
         }
-        const response = await this.callLlm(request, runOptions.onEvent, signal)
+        let response = await this.callLlm(request, runOptions.onEvent, signal)
+        // 收尾轮已不提供工具，模型仍请求调用时丢弃这些调用，用它已给出的文字作答，而不是报错丢掉整次任务
+        if (finalizing && response.content.some((block) => block.type === 'tool_use')) {
+          response = withoutToolUse(response)
+        }
 
         await this.options.memory.recordMessage({ role: 'assistant', content: response.content })
         this.messages.push({ role: 'assistant', content: response.content })
@@ -212,9 +221,6 @@ export class Agent {
             truncated: isTruncatedResponse(response)
           }
         }
-        if (finalizing) {
-          throw new AgentError('tool_round_limit', '模型在工具轮数上限后仍请求调用工具')
-        }
 
         toolRounds += 1
         const calls = toolUses.map((block): ToolCall => ({
@@ -227,10 +233,19 @@ export class Agent {
         }
 
         throwIfAborted(signal)
-        const results = await waitFor(
-          this.options.executor.executeBatch(calls, context),
-          signal
-        )
+        const plan = budget.plan(calls)
+        const runnable = plan.filter((item) => !item.rejected).map((item) => item.call)
+        const executed = runnable.length > 0
+          ? await waitFor(this.options.executor.executeBatch(runnable, context), signal)
+          : []
+        let nextExecuted = 0
+        const results = plan.map((item): ToolResult | undefined => {
+          if (item.rejected) return item.rejected
+          const result = executed[nextExecuted]
+          nextExecuted += 1
+          if (result) budget.record(item.call, result)
+          return result
+        })
 
         for (const [index, call] of calls.entries()) {
           const result = results[index]
@@ -256,7 +271,19 @@ export class Agent {
           })
         }
 
-        failedBatches = results.every((result) => !result.ok) ? failedBatches + 1 : 0
+        failedBatches = results.every((result) => !result?.ok) ? failedBatches + 1 : 0
+        // 把剩余预算告诉模型，让它自己收敛；只附在发给模型的结果上，不写入库
+        const lastResult = completedToolResults.at(-1)
+        if (lastResult) {
+          const note = renderPrompt('session/tool-budget', {
+            rounds: toolRounds,
+            maxRounds: budget.limits.maxRounds,
+            calls: budget.used,
+            maxCalls: budget.limits.maxCalls
+          })
+          lastResult.content = `${lastResult.content}
+${note}`
+        }
         this.messages.push({ role: 'user', content: completedToolResults })
         pendingToolUses = []
         completedToolResults = []
@@ -629,6 +656,15 @@ function composeSystem(base: string | undefined, core: string, recent: string): 
   if (core.trim()) sections.push(renderPrompt('init/memory-core', { content: core.trim() }))
   if (recent.trim()) sections.push(recent.trim())
   return sections.length > 0 ? sections.join('\n\n') : undefined
+}
+
+function withoutToolUse(response: LlmResponse): LlmResponse {
+  const content = response.content.filter((block) => block.type !== 'tool_use')
+  const hasText = content.some((block) => block.type === 'text' && block.text.trim().length > 0)
+  if (!hasText) {
+    content.push({ type: 'text', text: renderPrompt('session/tool-limit-reached') })
+  }
+  return { ...response, content, stopReason: 'end_turn' }
 }
 
 function withToolRoundLimit(system: string | undefined, failureStop = false): string {
