@@ -3,6 +3,8 @@ import { computed, ref, watch } from 'vue'
 import ApprovalCard from './ApprovalCard.vue'
 import QuestionCard from './QuestionCard.vue'
 import ToolIcon from './ToolIcon.vue'
+import RefCard from './RefCard.vue'
+import { parseRefs } from '../convRefs'
 import { argSummary, toolLabel } from '../toolSummary'
 
 const STATUS = { running: '执行中', ok: '成功', err: '失败', wait: '等待' }
@@ -12,6 +14,7 @@ const props = defineProps({ msg: { type: Object, required: true } })
 const emit = defineEmits(['decide', 'answer'])
 
 const copied = ref(false)
+const userParts = computed(() => props.msg.kind === 'user' ? parseRefs(props.msg.text) : { refs: [], body: '' })
 const agentHtml = computed(() => props.msg.kind === 'agent' ? renderMarkdown(props.msg.text) : '')
 const thinkOpen = ref(Boolean(props.msg.streaming))
 watch(() => props.msg.streaming, (streaming) => { thinkOpen.value = Boolean(streaming) })
@@ -26,7 +29,11 @@ function copyText(text) {
 
 <template>
   <div class="m" :class="`m-${msg.kind}`">
-    <div v-if="msg.kind === 'user'" class="msg-u">{{ msg.text }}</div>
+    <div v-if="msg.kind === 'user'" class="msg-u">
+      <div v-if="userParts.refs.length" class="rcards"><RefCard v-for="(r, i) in userParts.refs" :key="i" :item="r" /></div>
+      <template v-if="userParts.refs.length">{{ userParts.body }}</template>
+      <template v-else>{{ msg.text }}</template>
+    </div>
 
     <div v-else-if="msg.kind === 'agent'" class="msg-a">
       <div class="markdown" v-html="agentHtml"></div>

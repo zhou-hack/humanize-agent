@@ -127,6 +127,7 @@ pre{margin:0}
 
 /* ---------- 输入框 ---------- */
 .box{width:min(700px,100%);background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px 16px 12px;box-shadow:var(--shadow);transition:border-color .2s}
+.box{position:relative}
 .box:focus-within{border-color:var(--accent);box-shadow:var(--shadow),0 0 0 3px var(--accent-soft)}
 .box-input{display:block;width:100%;height:58px;resize:none;background:none;border:0;outline:0;color:var(--text);font:inherit;font-size:16px;padding:2px 4px}
 .box-input::placeholder,.tx::placeholder{color:var(--muted);opacity:1}
@@ -216,6 +217,20 @@ pre{margin:0}
 /* ---------- 消息 ---------- */
 .msg-enter-active{transition:opacity .25s var(--ease-out),transform .3s var(--ease-out)}
 .msg-enter-from{opacity:0;transform:translateY(8px)}
+.rcards{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.box-refs{margin:0 0 8px}
+.rcard{display:inline-flex;align-items:center;gap:0;max-width:100%;padding:3px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);font-size:12.5px;line-height:1.4;color:var(--text);white-space:nowrap}
+.rcard .ticon{color:var(--muted)}
+.rcard-t{overflow:hidden;text-overflow:ellipsis;max-width:320px}
+.rcard-x{display:grid;place-items:center;width:16px;height:16px;margin-left:6px;border-radius:50%;color:var(--muted)}
+.rcard-x:hover{background:var(--hover);color:var(--text)}
+.mention{position:absolute;left:0;right:0;bottom:calc(100% + 10px);max-height:320px;overflow:auto;padding:6px;background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--pop-shadow);z-index:30}
+.mention-h{padding:8px 10px 4px;font-size:12px;color:var(--muted)}
+.mention-i{display:flex;align-items:center;width:100%;padding:8px 10px;border-radius:10px;font-size:13.5px;text-align:left}
+.mention-i.on{background:var(--hover)}
+.mention-t{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mention-d{margin-left:10px;font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mention-none{padding:12px 10px;font-size:13px;color:var(--muted)}
 .msg-u{margin-left:auto;max-width:85%;width:fit-content;background:var(--hover);padding:9px 15px;border-radius:16px 16px 4px 16px;white-space:pre-wrap;word-break:break-word}
 .m-user{display:flex}
 .msg-a{position:relative;font:400 16px/1.75 var(--serif);padding-right:28px}

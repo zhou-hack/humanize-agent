@@ -53,7 +53,8 @@ watch([() => props.msgs, waiting], () => {
 
 defineExpose({
   focus: () => composerRef.value?.focus(),
-  fill: (text) => composerRef.value?.fill(text)
+  fill: (text) => composerRef.value?.fill(text),
+  attach: (item) => composerRef.value?.attach(item)
 })
 </script>
 

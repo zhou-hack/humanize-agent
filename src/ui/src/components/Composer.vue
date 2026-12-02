@@ -1,5 +1,9 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import RefCard from './RefCard.vue'
+import ToolIcon from './ToolIcon.vue'
+import { composeRefText } from '../convRefs'
+import { findMention, mentionItems } from '../mentions'
 import Popover from './Popover.vue'
 import WorkspacePicker from './WorkspacePicker.vue'
 import EffortPopover from './EffortPopover.vue'
@@ -15,7 +19,9 @@ const props = defineProps({
   workspace: { type: String, default: '' },
   effort: { type: String, default: 'high' },
   modelName: { type: String, default: '' },
-  speed: { type: Number, default: null }
+  speed: { type: Number, default: null },
+  /** 供 @ 引用的历史对话：[{ id, title }] */
+  conversations: { type: Array, default: () => [] }
 })
 const emit = defineEmits(['send', 'stop', 'update:mode', 'update:effort', 'select-workspace'])
 
@@ -23,6 +29,10 @@ const draft = ref('')
 const input = ref(null)
 const openPop = ref(null)
 const picking = ref(false)
+const refs = ref([])
+const mention = ref(null)
+const activeIdx = ref(0)
+const items = computed(() => mention.value ? mentionItems(mention.value.query, props.conversations) : [])
 const locked = computed(() => props.running || props.busy)
 const canSend = computed(() => !locked.value && draft.value.trim().length > 0)
 const modeLabel = computed(() => props.mode === 'workspace' ? '工作区' : '审批')
@@ -46,13 +56,68 @@ function close(name) {
 
 function submit() {
   if (!canSend.value) return
-  emit('send', draft.value.trim())
+  emit('send', composeRefText(refs.value, draft.value))
   draft.value = ''
+  refs.value = []
+  mention.value = null
 }
 function onEnter(event) {
   if (event.shiftKey || event.isComposing) return
   event.preventDefault()
   submit()
+}
+
+function addRef(item) {
+  const same = (r) => r.kind === item.kind && (item.kind === 'conversation' ? r.id === item.id : r.tool === item.tool)
+  if (!refs.value.some(same)) refs.value.push(item.kind === 'conversation'
+    ? { kind: 'conversation', id: item.id, title: item.title }
+    : { kind: 'tool', tool: item.tool })
+}
+
+// 输入、移动光标时重新判断是否处于 @ 查询中
+function syncMention() {
+  const el = input.value
+  const found = el && !locked.value ? findMention(draft.value, el.selectionStart ?? draft.value.length) : null
+  if (found?.query !== mention.value?.query || found?.start !== mention.value?.start) activeIdx.value = 0
+  mention.value = found
+}
+function pickMention(item) {
+  if (!item || !mention.value) return
+  const el = input.value
+  const cursor = el?.selectionStart ?? draft.value.length
+  const { start } = mention.value
+  draft.value = draft.value.slice(0, start) + draft.value.slice(cursor)
+  addRef(item)
+  mention.value = null
+  nextTick(() => {
+    el?.focus()
+    el?.setSelectionRange(start, start)
+  })
+}
+function onKey(event) {
+  if (mention.value && !event.isComposing) {
+    const count = items.value.length
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      if (count) activeIdx.value = (activeIdx.value + (event.key === 'ArrowDown' ? 1 : count - 1)) % count
+      return
+    }
+    if ((event.key === 'Enter' && !event.shiftKey) || event.key === 'Tab') {
+      event.preventDefault()
+      pickMention(items.value[activeIdx.value])
+      return
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      mention.value = null
+      return
+    }
+  }
+  if (event.key === 'Enter') onEnter(event)
+}
+function removeRef(index) {
+  refs.value.splice(index, 1)
+  input.value?.focus()
 }
 function pickWorkspace(path) {
   openPop.value = null
@@ -78,6 +143,10 @@ function pickMode(id) {
 }
 
 defineExpose({
+  attach(item) {
+    addRef(item)
+    input.value?.focus()
+  },
   fill(text) {
     draft.value = text
     input.value?.focus()
@@ -88,13 +157,40 @@ defineExpose({
 
 <template>
   <div class="box">
+    <div v-if="mention" class="mention" role="listbox" aria-label="引用">
+      <template v-for="(item, i) in items" :key="item.key">
+        <div v-if="i === 0 || items[i - 1].section !== item.section" class="mention-h">{{ item.section }}</div>
+        <button
+          type="button"
+          class="mention-i"
+          :class="{ on: i === activeIdx }"
+          role="option"
+          :aria-selected="i === activeIdx"
+          @pointerdown.prevent="pickMention(item)"
+          @pointermove="activeIdx = i">
+          <ToolIcon :name="item.kind === 'conversation' ? 'get_conversation' : item.tool" />
+          <span class="mention-t">{{ item.label }}</span>
+          <span v-if="item.desc" class="mention-d">{{ item.desc }}</span>
+        </button>
+      </template>
+      <div v-if="!items.length" class="mention-none">没有匹配的模块或历史对话</div>
+    </div>
+
+    <div v-if="refs.length" class="rcards box-refs">
+      <RefCard v-for="(r, i) in refs" :key="r.kind + (r.id || r.tool)" :item="r" removable @remove="removeRef(i)" />
+    </div>
     <textarea
       ref="input"
       v-model="draft"
       class="box-input"
-      placeholder="描述任务…"
+      placeholder="描述任务…，输入 @ 引用模块或历史对话"
       rows="2"
-      @keydown.enter="onEnter"></textarea>
+      @keydown="onKey"
+      @input="syncMention"
+      @click="syncMention"
+      @keyup.left="syncMention"
+      @keyup.right="syncMention"
+      @blur="mention = null"></textarea>
 
     <div class="bar">
       <Popover :open="openPop === 'ws'" align="left" width="340px" @close="close('ws')">

@@ -88,7 +88,8 @@ const composerProps = computed(() => ({
   workspace: workspace.value,
   effort: effort.value,
   modelName: model.value,
-  speed: speed.value
+  speed: speed.value,
+  conversations: history.sortedConversations.value.slice(0, 50).map(({ id, title }) => ({ id, title }))
 }))
 
 async function guard(action, failure) {
@@ -157,8 +158,7 @@ async function forkFromHistory() {
   await startNew(source.workspace || undefined)
   if (history.selected.value) return
   await nextTick()
-  const name = source.title || '未命名对话'
-  chatPane.value?.fill(`请先用 get_conversation 读取历史对话「${name}」（id: ${source.id}），基于它继续：`)
+  chatPane.value?.attach({ kind: 'conversation', id: source.id, title: source.title || '未命名对话' })
 }
 
 async function openHistory(conversation) {
