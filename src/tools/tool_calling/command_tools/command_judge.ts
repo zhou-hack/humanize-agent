@@ -3,6 +3,9 @@ import { renderPrompt } from '../../../prompt/loader.js'
 import { ToolError } from '../errors.js'
 
 export const DEFAULT_COMMAND_JUDGE_TIMEOUT_MS = 30_000
+// 审核只需返回一小段 JSON；单独限长，不受设置里“最大输出”影响，留出余量给带思考的模型
+const JUDGE_MAX_TOKENS = 4096
+const JUDGE_EFFORT = 'medium'
 
 export interface CommandReviewRequest {
   command: string
@@ -41,6 +44,8 @@ export function createLlmCommandJudge(options: LlmCommandJudgeOptions): CommandJ
         const response = await options.llm.complete({
           system: buildJudgePrompt(request.cwd, platform),
           messages: [{ role: 'user', content: request.command }],
+          maxTokens: JUDGE_MAX_TOKENS,
+          effort: JUDGE_EFFORT,
           signal
         })
         text = response.content
@@ -52,7 +57,12 @@ export function createLlmCommandJudge(options: LlmCommandJudgeOptions): CommandJ
           throw new ToolError('timeout', '命令安全审核超时，已拒绝执行')
         }
         const reason = error instanceof Error && error.message ? `（${error.message}）` : ''
-        throw new ToolError('internal', `命令安全审核服务调用失败${reason}，已拒绝执行`, true)
+        // 这是系统故障而不是命令被判定危险：重试或换写法都不会改变结果，明确告诉模型停下并如实说明
+        throw new ToolError(
+          'internal',
+          `命令安全审核服务故障${reason}，命令未执行。这不是命令本身的问题，重试或换写法无效，请不要再尝试需要审核的命令，直接告知用户审核服务不可用。`,
+          false
+        )
       }
       return parseVerdict(text, request.command)
     }
