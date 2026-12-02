@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { loadEnvFile } from 'node:process'
 import {
   Anthropic,
+  AnthropicError,
   APIConnectionError,
   APIConnectionTimeoutError,
   APIError,
@@ -19,6 +20,8 @@ import type { LlmClient, LlmOutputBlock, LlmRequest, LlmResponse } from '../type
 
 const DEFAULT_MAX_TOKENS = 4096
 const ANTHROPIC_UNLIMITED_MAX_TOKENS = 64_000
+// SDK 会在发出前拒绝预计耗时超过 10 分钟的非流式请求（约 max_tokens > 21333），超过此值的非流式调用改走流式
+const NON_STREAMING_MAX_TOKENS = 16_000
 
 export interface AnthropicClientOptions {
   apiKey?: string
@@ -63,9 +66,10 @@ export class AnthropicLlmClient implements LlmClient {
 
   async complete(request: LlmRequest): Promise<LlmResponse> {
     try {
-      const message = await this.client.messages.create(this.createParams(request), {
-        signal: request.signal
-      })
+      const params = this.createParams(request)
+      const message = params.max_tokens > NON_STREAMING_MAX_TOKENS
+        ? await this.client.messages.stream(params, { signal: request.signal }).finalMessage()
+        : await this.client.messages.create(params, { signal: request.signal })
       return mapResponse(message)
     } catch (error) {
       throw normalizeError(error)
@@ -237,6 +241,10 @@ function normalizeError(error: unknown): AnthropicClientError {
       status !== undefined && status >= 500,
       status
     )
+  }
+  // SDK 自己抛出的非 HTTP 错误（如参数组合不被允许），信息不含密钥与响应正文，保留原因便于排查
+  if (error instanceof AnthropicError && error.message) {
+    return new AnthropicClientError('api', `Anthropic 请求失败：${error.message}`, false)
   }
   return new AnthropicClientError('api', 'Anthropic 请求失败', false)
 }

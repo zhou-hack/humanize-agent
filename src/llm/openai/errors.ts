@@ -2,7 +2,8 @@ import {
   APIConnectionError,
   APIConnectionTimeoutError,
   APIError,
-  APIUserAbortError
+  APIUserAbortError,
+  OpenAIError
 } from 'openai'
 
 export type OpenAIClientErrorCode =
@@ -56,6 +57,9 @@ export function normalizeOpenAIError(error: unknown): OpenAIClientError {
       status !== undefined && status >= 500,
       status
     )
+  }
+  if (error instanceof OpenAIError && error.message) {
+    return new OpenAIClientError('api', `OpenAI 请求失败：${error.message}`, false)
   }
   return new OpenAIClientError('api', 'OpenAI 请求失败', false)
 }
