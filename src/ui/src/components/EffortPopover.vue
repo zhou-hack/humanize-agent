@@ -4,7 +4,6 @@ import { EFFORT_LEVELS as LEVELS } from '../effort'
 
 const props = defineProps({
   effort: { type: String, default: 'high' },
-  modelName: { type: String, default: '' },
   open: Boolean
 })
 const emit = defineEmits(['update:effort'])
@@ -142,7 +141,7 @@ onBeforeUnmount(() => {
     </div>
     <div class="eff-subwrap rise" style="--i:1">
       <Transition name="roll" mode="out-in">
-        <div :key="level.id" class="eff-sub">{{ modelName ? modelName + ' · ' : '' }}{{ level.desc.replace(/。$/, '') }}</div>
+        <div :key="level.id" class="eff-sub">{{ level.desc.replace(/。$/, '') }}</div>
       </Transition>
     </div>
     <div

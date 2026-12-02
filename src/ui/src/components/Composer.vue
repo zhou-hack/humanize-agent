@@ -140,7 +140,6 @@ defineExpose({
         </template>
         <EffortPopover
           :effort="effort"
-          :model-name="modelName"
           :open="openPop === 'eff'"
           @update:effort="value => emit('update:effort', value)" />
       </Popover>

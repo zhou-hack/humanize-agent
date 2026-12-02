@@ -164,7 +164,7 @@ src/
 - 工具图标：`src/ui/src/assets/icons/*.svg`（50×50、描边、构建时把灰色换成 `currentColor` 以跟随主题），由 `toolIcons.js` 按工具名查表、`ToolIcon.vue` 渲染；同类工具共用图标（如记忆类共用 `memory`），`mcp__*` 用 `mcp`，未识别的回退到 `tool_call`。用于工具调用标签、执行轨迹、思考块、审批与提问卡片；新增工具时在 `toolIcons.js` 的 `ALIAS` 里加映射即可。
 - 助手消息支持 GFM Markdown，渲染后清理脚本、事件属性和危险 URL；用户消息保持纯文本，复制仍使用原始 Markdown。
 - 点击输入框下方的工作区按钮会直接拉起系统文件夹对话框（Windows 用 `IFileOpenDialog` 文件夹模式，起始目录为当前工作区）；对话框不可用时退回页面内目录浏览，可进入子目录、返回上级并确认切换，目录列表跳过私密目录与符号链接。任务运行期间前端和后端均禁止切换。
-- 输入区已改为真实多行 composer：Enter 发送、Shift+Enter 换行、IME 合成不误发，权限与推理强度位于工具栏。`EffortSlider` 提供低/中/高/极高/Max/Ultra 六档、恢复默认、拖动吸附、点击轨道和键盘操作；Max/Ultra 使用星空渐变、星点闪烁与流光，动画遵守 reduced-motion。默认高档并通过 localStorage 保存本地偏好，损坏或不可用时回退高档；每次运行使用发送前快照，Ultra 仅改变视觉并发送 `max`，运行或归档时禁止调整。弹层显示 state 中的真实模型名，无配置则隐藏，不提供模型切换。`src/ui/demo/effort-slider.html` 仍保留为独立原型，不参与构建。
+- 输入区已改为真实多行 composer：Enter 发送、Shift+Enter 换行、IME 合成不误发，权限与推理强度位于工具栏。`EffortSlider` 提供低/中/高/极高/Max/Ultra 六档、恢复默认、拖动吸附、点击轨道和键盘操作；Max/Ultra 使用星空渐变、星点闪烁与流光，动画遵守 reduced-motion。默认高档并通过 localStorage 保存本地偏好，损坏或不可用时回退高档；每次运行使用发送前快照，Ultra 仅改变视觉并发送 `max`，运行或归档时禁止调整。模型名只显示在输入框底栏，弹层里不重复显示，不提供模型切换。`src/ui/demo/effort-slider.html` 仍保留为独立原型，不参与构建。
 
 ## 已验证能力
 
