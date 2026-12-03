@@ -12,10 +12,9 @@ humanize-agent 的协作规则，面向所有在本仓库工作的编码 Agent�
 4. 提交信息沿用现有风格：`<type>(<scope>): <中文描述>`，scope 可省略。
    - type：`feat` 新功能、`fix` 修复、`refactor` 重构、`docs` 文档、`test` 测试、`style` 样式、`structure` 结构调整。
    - 示例：`feat(ui): 目录选择改为拉起系统对话框`、`fix: 构建时容忍缺失的内置工具目录`。
-5. 提交信息末尾加一行 `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>`（由 Copilot 参与时）。
-6. 提交必须签名：仓库已配置 SSH 签名（`commit.gpgsign=true`、`gpg.format=ssh`，密钥 `~/.ssh/humanize_agent_signing`），直接 `git commit` 即可自动签名。提交后用 `git log -1 --format='%h %G?'` 确认为 `G`；不要用 `--no-gpg-sign` 或 `-c commit.gpgsign=false` 绕过，签名失败就停下来告诉用户，不要改配置或换密钥。
-7. 不要 `--no-verify`，不要 `git push --force`，不要改写已有历史。除非用户明确要求，不要自动 push。
-8. 没有任何改动时不要创建空提交。
+5. 提交必须签名：仓库已配置 SSH 签名（`commit.gpgsign=true`、`gpg.format=ssh`，密钥 `~/.ssh/humanize_agent_signing`），直接 `git commit` 即可自动签名。提交后用 `git log -1 --format='%h %G?'` 确认为 `G`；不要用 `--no-gpg-sign` 或 `-c commit.gpgsign=false` 绕过，签名失败就停下来告诉用户，不要改配置或换密钥。
+6. 不要 `--no-verify`，不要 `git push --force`，不要改写已有历史。除非用户明确要求，不要自动 push。
+7. 没有任何改动时不要创建空提交。
 
 ## 项目概览
 
