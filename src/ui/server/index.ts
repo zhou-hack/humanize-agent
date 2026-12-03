@@ -8,6 +8,7 @@ import { MemoryService } from '../../memory/index.js'
 import { createLlmCommandJudge } from '../../tools/tool_calling/index.js'
 import { createUiRuntime, type UiRuntime } from './app.js'
 import { LlmConfig } from './llm_settings.js'
+import { SearchConfig } from './search_settings.js'
 import { renderPrompt } from '../../prompt/loader.js'
 
 const HOST = '127.0.0.1'
@@ -26,6 +27,8 @@ async function main(): Promise<void> {
     if (!llmConfig.view().configured) {
       process.stdout.write('尚未配置模型：请在网页左下角设置中填写，或在 .env 中配置。\n')
     }
+    const searchConfig = new SearchConfig()
+    await searchConfig.initialize(process.env, (message) => printError('警告', new Error(message)))
     memory = new MemoryService({
       summarize: createLlmSummarizer(llm),
       onSummaryError: (error) => printError('警告：会话总结失败', error)
@@ -35,12 +38,14 @@ async function main(): Promise<void> {
     runtime = await createUiRuntime({
       memory: memoryService,
       llmConfig,
+      searchConfig,
       createSession: (requestApproval, askUser) => createCliSession({
         memory: memoryService,
         llm,
         requestApproval,
         askUser,
         contextTokens: () => llmConfig.contextTokens(),
+        getTavilyKey: () => searchConfig.getTavilyKey(),
         commandJudge,
         system: renderPrompt('init/default-system', { platform: process.platform }),
         onBuiltinWarning: (message) => {

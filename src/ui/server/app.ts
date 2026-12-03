@@ -20,6 +20,7 @@ import type {
 } from '../../tools/tool_calling/index.js'
 import { normalizeAnswers } from '../../tools/tool_calling/index.js'
 import { SettingsError, type LlmConfig } from './llm_settings.js'
+import type { SearchConfig } from './search_settings.js'
 import { FolderDialogUnavailableError, pickFolder } from './folder_dialog.js'
 
 const DEFAULT_STATIC_ROOT = fileURLToPath(new URL('../web/', import.meta.url))
@@ -38,6 +39,7 @@ export interface UiRuntimeOptions {
   model?: string
   /** 提供后启用设置接口，并以其当前模型名作为 state.model。 */
   llmConfig?: Pick<LlmConfig, 'view' | 'update'> & Partial<Pick<LlmConfig, 'probe'>>
+  searchConfig?: Pick<SearchConfig, 'view' | 'update'>
   staticRoot?: string
 }
 
@@ -223,6 +225,22 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
           probingLlm = false
         }
         return
+      }
+      if (url.pathname === '/api/settings/search' && options.searchConfig) {
+        if (request.method === 'GET') {
+          sendJson(response, 200, options.searchConfig.view())
+          return
+        }
+        if (request.method === 'PUT') {
+          const body = await readJson(request)
+          try {
+            sendJson(response, 200, await options.searchConfig.update(body))
+          } catch (error) {
+            if (error instanceof SettingsError) throw new HttpError(400, error.message)
+            throw error
+          }
+          return
+        }
       }
       if (url.pathname === '/api/settings/llm' && options.llmConfig) {
         if (request.method === 'GET') {
