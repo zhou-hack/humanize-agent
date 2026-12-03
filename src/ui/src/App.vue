@@ -101,16 +101,45 @@ async function guard(action, failure) {
   }
 }
 
+// URL hash 记录正在查看的历史对话（#/<uuid>），刷新后据此回到该对话
+const idFromHash = () => decodeURIComponent(location.hash.replace(/^#\/?/, ''))
+
+async function openFromHash() {
+  const id = idFromHash()
+  if (!id) {
+    if (viewingHistory.value) history.close()
+    return
+  }
+  if (history.selected.value?.id === id || running.value) return
+  try {
+    await history.openById(id)
+  } catch {
+    showToast('对话不存在或已被删除')
+    history.close()
+  }
+}
+
+watch(() => history.selected.value?.id ?? '', (id) => {
+  if (id === idFromHash()) return
+  const url = id ? `#/${encodeURIComponent(id)}` : location.pathname + location.search
+  window.history.replaceState(null, '', url)
+})
+
 onMounted(async () => {
   window.addEventListener('keydown', onShortcut)
+  window.addEventListener('hashchange', openFromHash)
   await guard(initialize, '连接 Agent 失败')
   if (!model.value) {
     firstRun.value = true
     settingsOpen.value = true
   }
   await history.load()
+  await openFromHash()
 })
-onBeforeUnmount(() => window.removeEventListener('keydown', onShortcut))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onShortcut)
+  window.removeEventListener('hashchange', openFromHash)
+})
 
 function onShortcut(event) {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {

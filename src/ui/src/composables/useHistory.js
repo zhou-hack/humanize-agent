@@ -77,6 +77,14 @@ export function useHistory() {
     await loadMessages(false)
   }
 
+  // 按 id 打开：先查已加载的列表，没有再向服务端取（刷新后列表只有第一页）
+  async function openById(id) {
+    const known = conversations.value.find((item) => item.id === id)
+    if (known) return open(known)
+    const data = await getHistoryMessages(id, 0)
+    return open(data.conversation)
+  }
+
   function close() {
     messageRequest += 1
     selected.value = null
@@ -132,7 +140,7 @@ export function useHistory() {
   return {
     conversations, sortedConversations, nextBefore, loading, error, sort, selected,
     messages, messagesHasMore, messagesLoading, messagesError,
-    load, setSort, open, close, loadMessages, rename, remove
+    load, setSort, open, openById, close, loadMessages, rename, remove
   }
 }
 
