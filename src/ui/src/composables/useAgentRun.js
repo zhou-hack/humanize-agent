@@ -339,3 +339,6 @@ function formatOutput(value) {
 function formatTokens(value) {
   return value >= 10000 ? `${Math.round(value / 1000)}K` : String(value)
 }
+    speed.value = null
+    speedTokens = 0
+    speedMs = 0
