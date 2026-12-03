@@ -408,3 +408,4 @@ pre{margin:0}
   .send{margin-left:auto}
 }
 .qstep{font-size:12px;opacity:.65;margin-bottom:4px}
+.call-count{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;flex:none;margin-right:8px}

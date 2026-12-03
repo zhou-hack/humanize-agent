@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import MessageItem from './MessageItem.vue'
 import ToolIcon from './ToolIcon.vue'
 import Composer from './Composer.vue'
+import { argSummary } from '../toolSummary'
 
 const props = defineProps({
   view: { type: String, default: 'home' },
@@ -22,6 +23,29 @@ const emit = defineEmits([
 
 const SUGGESTIONS = ['拆解并实现功能', '修复报错', '审阅改动', '解释代码']
 const scroller = ref(null)
+
+// 相邻的相同调用（同一工具、同一参数摘要，中间只隔着思考块）合并成一张卡片，显示 ×N；
+// 夹在它们之间的思考块不再单独展示
+const displayMsgs = computed(() => {
+  const out = []
+  for (const m of props.msgs) {
+    if (m.kind === 'chip' && m.step) {
+      let i = out.length - 1
+      while (i >= 0 && out[i].kind === 'thinking') i--
+      const prev = out[i]
+      const sig = `${m.tool}|${argSummary(m.step.args)}`
+      if (prev?.group && prev.sig === sig) {
+        out.length = i + 1
+        prev.group.push(m)
+        continue
+      }
+      out.push({ ...m, sig, group: [m] })
+    } else {
+      out.push(m)
+    }
+  }
+  return out
+})
 const composerRef = ref(null)
 
 // 任务在跑、但模型还没给出任何可见内容时（刚发送、工具结果刚回来、思考刚结束），显示「思考中」占位
@@ -80,7 +104,7 @@ defineExpose({
         </div>
         <TransitionGroup name="msg">
           <MessageItem
-            v-for="m in msgs"
+            v-for="m in displayMsgs"
             :key="m.id"
             :msg="m"
             @decide="(id, ok) => emit('decide', id, ok)"

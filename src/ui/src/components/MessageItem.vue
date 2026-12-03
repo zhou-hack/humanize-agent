@@ -14,6 +14,14 @@ const props = defineProps({ msg: { type: Object, required: true } })
 const emit = defineEmits(['decide', 'answer'])
 
 const copied = ref(false)
+const calls = computed(() => props.msg.group ?? [props.msg])
+const count = computed(() => calls.value.length)
+// 合并卡片的整体状态：有等待/进行中/失败的优先显示
+const status = computed(() => {
+  const all = calls.value.map(m => m.step?.status)
+  for (const s of ['wait', 'running', 'err']) if (all.includes(s)) return s
+  return props.msg.step?.status
+})
 const userParts = computed(() => props.msg.kind === 'user' ? parseRefs(props.msg.text) : { refs: [], body: '' })
 const agentHtml = computed(() => props.msg.kind === 'agent' ? renderMarkdown(props.msg.text) : '')
 const thinkOpen = ref(Boolean(props.msg.streaming))
@@ -43,19 +51,22 @@ function copyText(text) {
       </button>
     </div>
 
-    <details v-else-if="msg.kind === 'chip' && msg.step" class="call" :class="msg.step.status">
+    <details v-else-if="msg.kind === 'chip' && msg.step" class="call" :class="status">
       <summary>
         <ToolIcon :name="msg.tool" />
         <span class="call-name" :title="msg.tool">{{ toolLabel(msg.tool) }}</span>
         <span class="call-arg">{{ argSummary(msg.step.args) }}</span>
-        <span class="st" :class="msg.step.status">{{ STATUS[msg.step.status] }}</span>
+        <span v-if="count > 1" class="call-count">×{{ count }}</span>
+        <span class="st" :class="status">{{ STATUS[status] }}</span>
       </summary>
       <div class="call-body">
-        <div class="lbl">输入</div>
-        <pre>{{ JSON.stringify(msg.step.args, null, 2) }}</pre>
-        <template v-if="msg.step.output">
-          <div class="lbl">输出</div>
-          <pre>{{ msg.step.output }}</pre>
+        <template v-for="(item, i) in calls" :key="item.id">
+          <div class="lbl">{{ count > 1 ? `第 ${i + 1} 次 · 输入` : '输入' }}</div>
+          <pre>{{ JSON.stringify(item.step.args, null, 2) }}</pre>
+          <template v-if="item.step.output">
+            <div class="lbl">输出</div>
+            <pre>{{ item.step.output }}</pre>
+          </template>
         </template>
       </div>
     </details>
