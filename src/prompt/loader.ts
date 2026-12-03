@@ -6,6 +6,7 @@ const PROMPT_FILES = {
   'init/tool-guide': 'init.md#tool-guide',
   'init/requirement-breakdown': 'init.md#requirement-breakdown',
   'init/requirement-breakdown-ask': 'init.md#requirement-breakdown-ask',
+  'init/answer-guide': 'init.md#answer-guide',
   'init/workspace': 'init.md#workspace',
   'init/permission-workspace': 'init.md#permission-workspace',
   'init/permission-workspace-judge': 'init.md#permission-workspace-judge',

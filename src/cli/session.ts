@@ -192,7 +192,8 @@ async function buildAgent(
   const requirementGuide = renderPrompt(
     options.askUser ? 'init/requirement-breakdown-ask' : 'init/requirement-breakdown'
   )
-  const system = [options.system, builtin.system, toolUseGuide, requirementGuide, workspaceContext]
+  const answerGuide = renderPrompt('init/answer-guide')
+  const system = [options.system, builtin.system, toolUseGuide, answerGuide, requirementGuide, workspaceContext]
     .filter((part): part is string => Boolean(part?.trim()))
     .join('\n')
   return new Agent({
