@@ -234,6 +234,13 @@ pre{margin:0}
 .mention-none{padding:12px 10px;font-size:13px;color:var(--muted)}
 .msg-u{margin-left:auto;max-width:85%;width:fit-content;background:var(--hover);padding:9px 15px;border-radius:16px 16px 4px 16px;white-space:pre-wrap;word-break:break-word}
 .m-user{display:flex}
+.msg-u.q{display:flex;flex-direction:column;align-items:flex-end;background:transparent;border:1px dashed var(--line2);color:var(--muted)}
+.q-text{align-self:stretch}
+.q-act{display:flex;align-items:center;gap:10px;height:0;overflow:hidden;opacity:0;font-size:12px;transition:height .15s var(--ease-out),opacity .15s var(--ease-out),margin .15s var(--ease-out)}
+.q-tag{color:var(--muted)}
+.q-btn{color:var(--accent-ink);font-size:12px;padding:0}
+.q-btn:hover{text-decoration:underline}
+.msg-u.q:hover .q-act,.msg-u.q:focus-within .q-act{height:18px;margin-top:6px;opacity:1}
 .msg-a{position:relative;font:400 16px/1.75 var(--serif);padding-right:28px}
 .msg-copy{position:absolute;top:0;right:0;width:24px;height:24px;display:grid;place-items:center;color:var(--muted);opacity:0;border-radius:6px;transition:opacity .15s,background-color .15s}
 .msg-a:hover .msg-copy{opacity:.7}

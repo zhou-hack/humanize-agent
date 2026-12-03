@@ -104,7 +104,9 @@ async function expectJson(response) {
 
 async function throwResponseError(response) {
   const body = await response.json().catch(() => null)
-  throw new Error(body?.error ?? `请求失败（HTTP ${response.status}）`)
+  const error = new Error(body?.error ?? `请求失败（HTTP ${response.status}）`)
+  error.status = response.status
+  throw error
 }
 
 function dispatchBlock(block, onEvent) {

@@ -15,10 +15,11 @@ const props = defineProps({
   historyLoading: Boolean,
   historyError: { type: String, default: '' },
   historyHasMore: Boolean,
+  queued: { type: Array, default: () => [] },
   composer: { type: Object, required: true }
 })
 const emit = defineEmits([
-  'send', 'stop', 'decide', 'answer', 'open-side', 'toggle-trace', 'fork',
+  'send', 'stop', 'send-now', 'decide', 'answer', 'open-side', 'toggle-trace', 'fork',
   'update:mode', 'update:effort', 'select-workspace', 'history-more', 'history-retry'
 ])
 
@@ -78,7 +79,7 @@ const waiting = computed(() => {
   return false
 })
 
-watch([() => props.msgs, waiting], () => {
+watch([() => props.msgs, waiting, () => props.queued.length], () => {
   if (props.view !== 'chat') return
   nextTick(() => {
     const el = scroller.value
@@ -122,6 +123,15 @@ defineExpose({
             @answer="(id, answers) => emit('answer', id, answers)" />
         </TransitionGroup>
         <div v-if="waiting" class="think-live" role="status"><ToolIcon name="thinking" />思考中…</div>
+        <div v-for="q in queued" :key="q.id" class="m m-user m-queued">
+          <div class="msg-u q" tabindex="0">
+            <span class="q-text">{{ q.text }}</span>
+            <span class="q-act">
+              <span class="q-tag">排队中</span>
+              <button class="q-btn" @click="emit('send-now', q.id)">立即发送</button>
+            </span>
+          </div>
+        </div>
         <div v-if="view === 'history' && historyLoading && !msgs.length" class="none">正在读取消息…</div>
         <button v-if="view === 'history' && historyHasMore" class="more-btn" :disabled="historyLoading" @click="emit('history-more')">
           {{ historyLoading ? '正在加载…' : '加载后续消息' }}

@@ -37,7 +37,7 @@ const mention = ref(null)
 const activeIdx = ref(0)
 const items = computed(() => mention.value ? mentionItems(mention.value.query, props.conversations, { skills: props.skills, mcpServers: props.mcpServers }) : [])
 const locked = computed(() => props.running || props.busy)
-const canSend = computed(() => !locked.value && draft.value.trim().length > 0)
+const canSend = computed(() => !props.busy && draft.value.trim().length > 0)
 const modeLabel = computed(() => props.mode === 'workspace' ? '工作区' : '审批')
 
 const MODES = [
@@ -82,7 +82,7 @@ function addRef(item) {
 // 输入、移动光标时重新判断是否处于 @ 查询中
 function syncMention() {
   const el = input.value
-  const found = el && !locked.value ? findMention(draft.value, el.selectionStart ?? draft.value.length) : null
+  const found = el && !props.busy ? findMention(draft.value, el.selectionStart ?? draft.value.length) : null
   if (found?.query !== mention.value?.query || found?.start !== mention.value?.start) activeIdx.value = 0
   mention.value = found
 }
@@ -249,15 +249,23 @@ defineExpose({
           @update:effort="value => emit('update:effort', value)" />
       </Popover>
 
-      <button
-        class="send"
-        :class="{ stop: running }"
-        :title="running ? '中止' : '发送'"
-        :aria-label="running ? '中止' : '发送'"
-        :disabled="busy || (!running && !canSend)"
-        @click="running ? emit('stop') : submit()">
-        <svg v-if="!running" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
-        <svg v-else width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+      <template v-if="running">
+        <!-- 任务运行中仍可输入并发送：消息先排队，当前任务结束后自动发出 -->
+        <button
+          class="send queue"
+          :class="{ ready: canSend }"
+          title="加入队列"
+          aria-label="加入队列"
+          :disabled="!canSend"
+          @click="submit()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+        </button>
+        <button class="send stop" title="中止" aria-label="中止" @click="emit('stop')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+        </button>
+      </template>
+      <button v-else class="send" title="发送" aria-label="发送" :disabled="!canSend" @click="submit()">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
       </button>
     </div>
   </div>

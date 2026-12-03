@@ -47,6 +47,12 @@ export function useAgentRun() {
     }
   })
 
+  // 排队中的消息：任务运行期间发送的消息先放这里，当前任务结束后依次发出
+  const queue = ref([])
+  // 手动中止或出错后置为 true：排队消息留在对话里，不再自动发送
+  const paused = ref(false)
+  // 「立即发送」选中的排队消息：当前任务中止后优先发出它
+  let interruptItem
   let activeController = null
   let streamingEl = null
   let thinkingEl = null
@@ -194,35 +200,101 @@ export function useAgentRun() {
     }
   }
 
-  async function run(text) {
-    if (!text?.trim() || running.value || newChatBusy.value) return
-    const runEffort = effort.value === 'ultra' ? 'max' : effort.value
+  // 任务运行期间发送的消息先排队，当前任务正常结束后依次自动发出。
+  // 中止或出错后暂停自动发送，排队消息留在对话里，悬浮可点「立即发送」。
+  function run(text) {
+    const trimmed = text?.trim()
+    if (!trimmed || newChatBusy.value) return
+    if (running.value) {
+      queue.value.push({ id: uid(), text: trimmed })
+      return
+    }
+    paused.value = false
+    void launch(trimmed)
+  }
+
+  // 发出一条消息：直接开始新任务；有排队消息时等它结束后再依次发出。
+  // 上一条任务的流刚结束时，服务端可能还在归档落库，这时发下一条会被 409 拒绝，稍候重试
+  async function launch(text, attempt = 0) {
+    let result
+    try {
+      result = await startRun(text)
+      if (result === 'retry') {
+        if (attempt >= 5) {
+          result = 'error'
+          finishRun('error', '服务端正忙于归档上一条任务，请稍后重试')
+        } else {
+          await new Promise(resolve => setTimeout(resolve, 150 * (attempt + 1)))
+          return launch(text, attempt + 1)
+        }
+      }
+    } finally {
+      if (result !== 'retry') advance(result)
+    }
+  }
+
+  /** 执行一次任务并返回收尾原因（done / aborted / error / retry），不发下一条排队消息。 */
+  async function startRun(text) {
+    if (running.value) return
     steps.value = []
     streamingEl = null
     thinkingEl = null
     running.value = true
     status.value = '执行中'
-    msgs.value.push({ id: uid(), kind: 'user', text: text.trim() })
+    msgs.value.push({ id: uid(), kind: 'user', text })
     activeController = new AbortController()
 
+    let result = 'done'
+    let started = false
     try {
-      await streamAgentRun(text.trim(), {
+      await streamAgentRun(text, {
         signal: activeController.signal,
-        effort: runEffort,
-        onEvent: dispatch
+        // 推理强度取发出时的档位，排队中的消息不记住入队时的选择
+        effort: effort.value === 'ultra' ? 'max' : effort.value,
+        onEvent: event => { started = true; dispatch(event) }
       })
-      if (running.value) finishRun('done')
     } catch (error) {
-      if (running.value) {
-        const aborted = activeController.signal.aborted
-        finishRun(aborted ? 'aborted' : 'error', aborted ? undefined : error.message)
+      if (!started && error.status === 409) {
+        // 请求没被受理：撤回刚加的用户消息，等一会重发
+        msgs.value.pop()
+        result = 'retry'
+      } else {
+        result = activeController.signal.aborted ? 'aborted' : 'error'
+        // run_end 事件已经收尾过的话，这里不再重复
+        if (running.value) finishRun(result, result === 'error' ? error.message : undefined)
       }
     } finally {
       activeController = null
       running.value = false
     }
+    return result
   }
 
+  // 一次任务结束后决定发哪条排队消息。
+  // 手动中止或出错后暂停自动发送；「立即发送」触发的中止不算，其余排队消息照常自动发出
+  function advance(result) {
+    const interrupting = interruptItem !== undefined
+    const next = interruptItem ?? (paused.value || result !== 'done' ? undefined : queue.value[0])
+    interruptItem = undefined
+    if (result !== 'done' && !interrupting) paused.value = true
+    if (next) void launch(next.text)
+  }
+
+  // 中止当前任务并立刻发出这条排队消息；没有任务在跑时直接发送
+  function sendNow(id) {
+    const item = queue.value.find(entry => entry.id === id)
+    if (!item) return
+    queue.value.splice(queue.value.indexOf(item), 1)
+    if (!running.value) {
+      paused.value = false
+      void launch(item.text)
+      return
+    }
+    interruptItem = item
+    void stop()
+  }
+
+  /** 手动中止当前任务；排队消息保留在对话里，暂停自动发送 */
   async function stop() {
     if (!running.value) return
     status.value = '正在中止'
@@ -318,7 +390,13 @@ export function useAgentRun() {
   function resetLocal() {
     msgs.value = []
     steps.value = []
+    queue.value = []
+    paused.value = false
+    interruptItem = undefined
     tokens.value = 0
+    speed.value = null
+    speedTokens = 0
+    speedMs = 0
     status.value = '待命'
     streamingEl = null
     thinkingEl = null
@@ -326,8 +404,8 @@ export function useAgentRun() {
 
   return {
     msgs, steps, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy, workspace,
-    defaultWorkspace, liveTitle,
-    initialize, setMode, run, stop, decide, answerQuestion, changeWorkspace, newChat, newChatIn
+    defaultWorkspace, liveTitle, queue,
+    initialize, setMode, run, sendNow, stop, decide, answerQuestion, changeWorkspace, newChat, newChatIn
   }
 }
 
@@ -339,6 +417,3 @@ function formatOutput(value) {
 function formatTokens(value) {
   return value >= 10000 ? `${Math.round(value / 1000)}K` : String(value)
 }
-    speed.value = null
-    speedTokens = 0
-    speedMs = 0

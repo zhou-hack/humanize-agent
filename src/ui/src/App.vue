@@ -13,8 +13,8 @@ import { useToast } from './composables/useToast'
 
 const {
   msgs, steps, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy,
-  workspace, liveTitle,
-  initialize, setMode, run, stop, decide, answerQuestion, changeWorkspace, newChatIn
+  workspace, liveTitle, queue,
+  initialize, setMode, run, sendNow, stop, decide, answerQuestion, changeWorkspace, newChatIn
 } = useAgentRun()
 const history = useHistory()
 const { toggleTheme } = useTheme()
@@ -268,9 +268,11 @@ async function handleRemove(conversation) {
       :history-loading="history.messagesLoading.value"
       :history-error="history.messagesError.value"
       :history-has-more="history.messagesHasMore.value"
+      :queued="view === 'chat' ? queue : []"
       :composer="composerProps"
       @send="handleSend"
       @stop="stop"
+      @send-now="sendNow"
       @decide="decide"
       @answer="answerQuestion"
       @open-side="sideClosed = false"
