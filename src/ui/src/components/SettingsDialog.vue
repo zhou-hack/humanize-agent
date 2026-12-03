@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, reactive, ref, watch } from 'vue'
-import { getLlmSettings, probeLlmSettings, saveLlmSettings } from '../api'
+import { getLlmSettings, getSearchSettings, probeLlmSettings, saveLlmSettings, saveSearchSettings } from '../api'
 
 const props = defineProps({ open: Boolean, running: Boolean, firstRun: Boolean })
 const emit = defineEmits(['close', 'saved'])
@@ -37,6 +37,18 @@ function toggleUnlimited() {
   }
 }
 const info = ref(null)
+// 网页搜索：Tavily Key 留空则保持不变；没有 Key 时自动使用 Bing
+const searchInfo = ref(null)
+const tavilyKey = ref('')
+const clearTavily = ref(false)
+const tavilyPlaceholder = computed(() => {
+  if (clearTavily.value) return '保存后清除已保存的 Key'
+  if (searchInfo.value?.tavilyKeyHint) {
+    const from = searchInfo.value.source === 'env' ? '（来自环境变量）' : ''
+    return `已保存 ${searchInfo.value.tavilyKeyHint}${from}，留空则保持不变`
+  }
+  return 'tvly-…（留空则使用 Bing 搜索）'
+})
 const loading = ref(false)
 const saving = ref(false)
 const probing = ref(false)
@@ -60,8 +72,11 @@ watch(() => props.open, async (open) => {
   if (!open) return
   error.value = ''
   form.apiKey = ''
+  tavilyKey.value = ''
+  clearTavily.value = false
   loading.value = true
   try {
+    searchInfo.value = await getSearchSettings().catch(() => null)
     info.value = await getLlmSettings()
     Object.assign(form, {
       provider: info.value.provider,
@@ -87,6 +102,10 @@ async function save() {
   try {
     const view = await saveLlmSettings(payload())
     info.value = view
+    const typed = tavilyKey.value.trim()
+    if (typed || clearTavily.value) {
+      searchInfo.value = await saveSearchSettings({ tavilyApiKey: clearTavily.value ? '' : typed })
+    }
     emit('saved', view)
     emit('close')
   } catch (err) {
@@ -215,6 +234,22 @@ const probeLine = computed(() => {
               </button>
             </div>
           </div>
+
+          <label class="field">
+            <span class="field-l">网页搜索</span>
+            <div class="inline-row">
+              <input v-model="tavilyKey" class="tx" type="password" :placeholder="tavilyPlaceholder" :disabled="clearTavily" autocomplete="new-password">
+              <button
+                v-if="searchInfo?.source === 'file'"
+                type="button"
+                class="pchip"
+                :class="{ on: clearTavily }"
+                @click="clearTavily = !clearTavily; tavilyKey = ''">
+                清除
+              </button>
+            </div>
+            <span class="field-h">默认使用 Tavily；没有 Key 或 Tavily 不可用时自动回退到 Bing</span>
+          </label>
 
           <div v-if="probing" class="probe">正在测试…</div>
           <div v-else-if="probeResult?.ok" class="probe ok">

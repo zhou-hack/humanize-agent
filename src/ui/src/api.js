@@ -53,6 +53,20 @@ export async function saveLlmSettings(settings) {
   return expectJson(response)
 }
 
+export async function getSearchSettings() {
+  const response = await fetch('/api/settings/search')
+  return expectJson(response)
+}
+
+export async function saveSearchSettings(settings) {
+  const response = await fetch('/api/settings/search', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(settings)
+  })
+  return expectJson(response)
+}
+
 export async function renameHistory(id, title) {
   const response = await fetch(`/api/history/${encodeURIComponent(id)}`, {
     method: 'PATCH',
