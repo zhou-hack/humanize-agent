@@ -55,7 +55,7 @@ function copyText(text) {
       <summary>
         <ToolIcon :name="msg.tool" />
         <span class="call-name" :title="msg.tool">{{ toolLabel(msg.tool) }}</span>
-        <span class="call-arg">{{ argSummary(msg.step.args) }}</span>
+        <span class="call-arg">{{ msg.label ?? argSummary(msg.step.args) }}</span>
         <span v-if="count > 1" class="call-count">×{{ count }}</span>
         <span class="st" :class="status">{{ STATUS[status] }}</span>
       </summary>

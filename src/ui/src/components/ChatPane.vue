@@ -4,6 +4,7 @@ import MessageItem from './MessageItem.vue'
 import ToolIcon from './ToolIcon.vue'
 import Composer from './Composer.vue'
 import { argSummary } from '../toolSummary'
+import { parseRefs } from '../convRefs'
 
 const props = defineProps({
   view: { type: String, default: 'home' },
@@ -28,18 +29,28 @@ const scroller = ref(null)
 // 夹在它们之间的思考块不再单独展示
 const displayMsgs = computed(() => {
   const out = []
+  // 读取对话只显示标题：标题取自对话列表和用户引用的历史对话卡片
+  const titles = new Map((props.composer.conversations ?? []).map(c => [c.id, c.title]))
+  for (const m of props.msgs) {
+    if (m.kind !== 'user') continue
+    for (const r of parseRefs(m.text).refs) if (r.kind === 'conversation' && r.title) titles.set(r.id, r.title)
+  }
   for (const m of props.msgs) {
     if (m.kind === 'chip' && m.step) {
       let i = out.length - 1
       while (i >= 0 && out[i].kind === 'thinking') i--
       const prev = out[i]
-      const sig = `${m.tool}|${argSummary(m.step.args)}`
+      const isConv = m.tool === 'get_conversation'
+      const convId = isConv ? m.step.args?.id : undefined
+      // 同一个对话只对应一个 id，无论分页参数如何都合并
+      const sig = isConv ? `${m.tool}|${convId}` : `${m.tool}|${argSummary(m.step.args)}`
+      const label = isConv ? (titles.get(convId) || '历史对话') : undefined
       if (prev?.group && prev.sig === sig) {
         out.length = i + 1
         prev.group.push(m)
         continue
       }
-      out.push({ ...m, sig, group: [m] })
+      out.push({ ...m, sig, label, group: [m] })
     } else {
       out.push(m)
     }
