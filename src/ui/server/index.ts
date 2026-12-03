@@ -46,6 +46,7 @@ async function main(): Promise<void> {
         askUser,
         contextTokens: () => llmConfig.contextTokens(),
         getTavilyKey: () => searchConfig.getTavilyKey(),
+        getSearchProxy: () => searchConfig.getProxy(),
         commandJudge,
         system: renderPrompt('init/default-system', { platform: process.platform }),
         onBuiltinWarning: (message) => {
