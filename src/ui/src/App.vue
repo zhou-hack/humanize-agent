@@ -14,7 +14,7 @@ import { useToast } from './composables/useToast'
 const {
   msgs, steps, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy,
   workspace, liveTitle, queue, conversationId, restoreConversation,
-  initialize, setMode, run, sendNow, stop, decide, answerQuestion, changeWorkspace, newChatIn
+  initialize, setMode, run, rewind, sendNow, stop, decide, answerQuestion, changeWorkspace, newChatIn
 } = useAgentRun()
 const history = useHistory()
 const { toggleTheme } = useTheme()
@@ -182,11 +182,17 @@ async function handleSend(text) {
   await guard(() => run(text), '发送失败')
 }
 
-// 重试：把这条回复对应的那条用户消息再发一次
+// 修改某条用户消息并重新生成；重试 = 用原文重新生成
+function handleEdit(id, text) {
+  const users = msgs.value.filter(m => m.kind === 'user')
+  const index = users.findIndex(m => m.id === id)
+  if (index >= 0) rewind(index, text)
+}
+
 function handleRetry(id) {
   const index = msgs.value.findIndex(m => m.id === id)
   const user = msgs.value.slice(0, index).reverse().find(m => m.kind === 'user')
-  if (user) void handleSend(user.text)
+  if (user) handleEdit(user.id, user.text)
 }
 
 async function startNew(path) {
@@ -299,6 +305,7 @@ async function handleRemove(conversation) {
       @stop="stop"
       @send-now="sendNow"
       @retry="handleRetry"
+      @edit="handleEdit"
       @decide="decide"
       @answer="answerQuestion"
       @open-side="sideClosed = false"

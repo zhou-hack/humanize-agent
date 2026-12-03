@@ -19,7 +19,7 @@ const props = defineProps({
   composer: { type: Object, required: true }
 })
 const emit = defineEmits([
-  'send', 'stop', 'send-now', 'retry', 'decide', 'answer', 'open-side', 'toggle-trace', 'fork',
+  'send', 'stop', 'send-now', 'retry', 'edit', 'decide', 'answer', 'open-side', 'toggle-trace', 'fork',
   'update:mode', 'update:effort', 'select-workspace', 'history-more', 'history-retry'
 ])
 
@@ -130,6 +130,8 @@ defineExpose({
             :key="m.id"
             :msg="m"
             :can-retry="m.id === retryId"
+            :can-edit="view === 'chat' && !composer.running"
+            @edit="text => emit('edit', m.id, text)"
             @retry="emit('retry', m.id)"
             @decide="(id, ok) => emit('decide', id, ok)"
             @answer="(id, answers) => emit('answer', id, answers)" />

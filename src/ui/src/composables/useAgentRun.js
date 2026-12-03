@@ -225,6 +225,18 @@ export function useAgentRun() {
 
   // 任务运行期间发送的消息先排队，当前任务正常结束后依次自动发出。
   // 中止或出错后暂停自动发送，排队消息留在对话里，悬浮可点「立即发送」。
+  // 从第 index 条用户消息起改写：丢弃它及之后的内容，用新文本重新生成
+  function rewind(index, text) {
+    const trimmed = text?.trim()
+    if (!trimmed || running.value || newChatBusy.value) return
+    const target = msgs.value.filter(m => m.kind === 'user')[index]
+    if (!target) return
+    msgs.value = msgs.value.slice(0, msgs.value.indexOf(target))
+    queue.value = []
+    paused.value = false
+    void launch(trimmed, 0, index)
+  }
+
   function run(text) {
     const trimmed = text?.trim()
     if (!trimmed || newChatBusy.value) return
@@ -238,17 +250,17 @@ export function useAgentRun() {
 
   // 发出一条消息：直接开始新任务；有排队消息时等它结束后再依次发出。
   // 上一条任务的流刚结束时，服务端可能还在归档落库，这时发下一条会被 409 拒绝，稍候重试
-  async function launch(text, attempt = 0) {
+  async function launch(text, attempt = 0, rewindIndex) {
     let result
     try {
-      result = await startRun(text)
+      result = await startRun(text, false, rewindIndex)
       if (result === 'retry') {
         if (attempt >= 5) {
           result = 'error'
           finishRun('error', '服务端正忙于归档上一条任务，请稍后重试')
         } else {
           await new Promise(resolve => setTimeout(resolve, 150 * (attempt + 1)))
-          return launch(text, attempt + 1)
+          return launch(text, attempt + 1, rewindIndex)
         }
       }
     } finally {
@@ -257,7 +269,7 @@ export function useAgentRun() {
   }
 
   /** 执行一次任务并返回收尾原因（done / aborted / error / retry），不发下一条排队消息。 */
-  async function startRun(text, resuming = false) {
+  async function startRun(text, resuming = false, rewindIndex) {
     if (running.value) return
     steps.value = []
     streamingEl = null
@@ -274,7 +286,11 @@ export function useAgentRun() {
       if (resuming) await attachAgentRun(handlers)
       else {
         // 推理强度取发出时的档位，排队中的消息不记住入队时的选择
-        await streamAgentRun(text, { ...handlers, effort: effort.value === 'ultra' ? 'max' : effort.value })
+        await streamAgentRun(text, {
+          ...handlers,
+          effort: effort.value === 'ultra' ? 'max' : effort.value,
+          rewind: rewindIndex
+        })
       }
     } catch (error) {
       if (resuming && !started && error.status === 404) {
@@ -460,7 +476,7 @@ export function useAgentRun() {
     msgs, steps, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy, workspace,
     defaultWorkspace, liveTitle, queue,
     conversationId, restoreConversation,
-    initialize, setMode, run, sendNow, stop, decide, answerQuestion, changeWorkspace, newChat, newChatIn
+    initialize, setMode, run, rewind, sendNow, stop, decide, answerQuestion, changeWorkspace, newChat, newChatIn
   }
 }
 

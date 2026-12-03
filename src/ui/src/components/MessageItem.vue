@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import ApprovalCard from './ApprovalCard.vue'
 import QuestionCard from './QuestionCard.vue'
 import ToolIcon from './ToolIcon.vue'
@@ -11,8 +11,45 @@ import { formatMessageTime } from '../time'
 const STATUS = { running: '执行中', ok: '成功', err: '失败', wait: '等待' }
 import { renderMarkdown } from '../markdown'
 
-const props = defineProps({ msg: { type: Object, required: true }, canRetry: Boolean })
-const emit = defineEmits(['decide', 'answer', 'retry'])
+const props = defineProps({ msg: { type: Object, required: true }, canRetry: Boolean, canEdit: Boolean })
+const emit = defineEmits(['decide', 'answer', 'retry', 'edit'])
+
+// 点击自己发出的消息可以改写并重新生成
+const editing = ref(false)
+const draft = ref('')
+const editor = ref(null)
+function startEdit() {
+  if (!props.canEdit || editing.value) return
+  draft.value = props.msg.text
+  editing.value = true
+  nextTick(() => {
+    const el = editor.value
+    if (!el) return
+    el.focus()
+    el.setSelectionRange(el.value.length, el.value.length)
+    autoSize()
+  })
+}
+function autoSize() {
+  const el = editor.value
+  if (!el) return
+  el.style.height = 'auto'
+  el.style.height = `${el.scrollHeight}px`
+}
+function submitEdit() {
+  const text = draft.value.trim()
+  if (!text) return
+  editing.value = false
+  emit('edit', text)
+}
+function onEditKey(event) {
+  if (event.key === 'Escape') editing.value = false
+  else if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault()
+    submitEdit()
+  }
+}
+watch(() => props.canEdit, (value) => { if (!value) editing.value = false })
 const timeText = computed(() => formatMessageTime(props.msg.at))
 
 const copied = ref(false)
@@ -39,18 +76,32 @@ function copyText(text) {
 
 <template>
   <div class="m" :class="`m-${msg.kind}`">
-    <div v-if="msg.kind === 'user'" class="msg-u">
+    <div v-if="msg.kind === 'user' && editing" class="msg-edit">
+      <textarea ref="editor" v-model="draft" rows="1" @input="autoSize" @keydown="onEditKey"></textarea>
+      <div class="edit-act">
+        <span class="edit-hint">Enter 发送并重新生成 · Esc 取消</span>
+        <button class="btn" @click="editing = false">取消</button>
+        <button class="btn pri" :disabled="!draft.trim()" @click="submitEdit">重新生成</button>
+      </div>
+    </div>
+    <template v-else-if="msg.kind === 'user'">
+    <div
+      class="msg-u"
+      :class="{ editable: canEdit }"
+      :title="canEdit ? '点击修改并重新生成' : undefined"
+      @click="startEdit">
       <div v-if="userParts.refs.length" class="rcards"><RefCard v-for="(r, i) in userParts.refs" :key="i" :item="r" /></div>
       <template v-if="userParts.refs.length">{{ userParts.body }}</template>
       <template v-else>{{ msg.text }}</template>
     </div>
-    <div v-if="msg.kind === 'user'" class="msg-tools">
+    <div class="msg-tools">
       <span v-if="timeText" class="msg-time">{{ timeText }}</span>
       <button class="tool-btn" title="复制" aria-label="复制" @click="copyText(msg.text)">
         <svg v-if="!copied" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
         <svg v-else viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="var(--ok)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
       </button>
     </div>
+    </template>
 
     <div v-else-if="msg.kind === 'agent'" class="msg-a">
       <div class="markdown" v-html="agentHtml"></div>
