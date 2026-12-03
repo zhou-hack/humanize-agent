@@ -15,7 +15,7 @@ humanize-agent 会把持续交互中有价值的信息保存下来，并在后�
 - **两档权限**：`workspace` 与 `approval`，包含只读命令白名单、模型安全审核和人工审批。
 - **主动提问**：`ask_user` 工具支持单选、多选、是非题与自由输入，Web UI 以问卷卡片呈现；编码任务会先拆解需求，仅在有实质歧义时提问。
 - **真实 Web UI**：SSE 对话、工具轨迹、思考展示、推理强度、严格归档、只读历史和安全 Markdown。
-- **可扩展资源**：内置 Skill、本地 stdio MCP，以及可选的 Tavily 网页搜索。
+- **可扩展资源**：内置 Skill、本地 stdio MCP，以及网页搜索（Tavily 优先，自动回退 Bing）。
 
 ## 快速开始
 
@@ -188,15 +188,16 @@ src/prompt/
 
 ## 可选工具与扩展
 
-### Tavily 网页搜索
+### 网页搜索
 
-在 `.env` 中配置：
+`web_search` 始终可用：默认走 Tavily，没有配置 Key，或 Tavily 认证失败、额度受限、超时、网络错误时，自动回退到 Bing 网页搜索（无需 Key）。回退时结果带 `provider: "bing"` 和 `fallback_reason`。
 
-```dotenv
-TAVILY_API_KEY=tvly-your-api-key
-```
+Tavily Key 有两种配置方式，网页设置优先：
 
-配置后，CLI 和 Web UI 都会注册 `web_search`；未配置时工具自动隐藏。搜索只返回标题、链接、摘要和可选 answer，不获取原始网页正文，结果按不可信外部内容处理。
+- Web UI：左下角设置 → 网页搜索，保存后立即生效，存放在 `src/data/search-settings.json`（已被 git 忽略）。
+- `.env`：`TAVILY_API_KEY=tvly-your-api-key`。
+
+搜索只返回标题、链接、摘要（Tavily 另有可选 answer），不获取原始网页正文，结果按不可信外部内容处理。Bing 是解析公开结果页，页面改版或被限流时可能失效，此时会返回明确错误而不是空结果。
 
 ### Skill
 
