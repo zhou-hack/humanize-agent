@@ -288,6 +288,15 @@ const executor = new ToolExecutor(registry)
 - 默认 30 秒请求超时。401/403、429、400/422、超时、网络错误及无效响应映射为受控工具错误，不向模型返回 API 错误正文。
 - 仅返回 query、可选 answer，以及每项结果的 title、url、content、score 和可选 published_date；固定不请求或回传原始网页内容。
 
+### `web_fetch`
+
+读取一个公开网页的正文，`effect = read`，结果标记为不可信，始终注册。参数为 `url`、`offset`（默认 0）、`max_chars`（500–15000，默认 12000）。与 `web_search` 共用 `getProxy`。
+
+- 仅支持 `http/https`，拒绝带账号密码的网址。HTML 去掉 `script/style/nav/footer/aside/form` 等后转成纯文本（标题转 `#`、列表转 `- `）；`text/*`、JSON、XML 原样返回；其余类型（PDF、图片等）返回 `unsupported_file`。按响应头或 `<meta>` 声明的字符集解码，兼容 GBK。
+- 返回 `url`（最终地址）、`title`、`content_type`、`total_chars`、`offset`、`content`，还有后续内容时带 `next_offset`；页面超过 2MB 时只读开头并标注 `body_truncated`。
+- SSRF 防护：拒绝本机、`10/8`、`172.16/12`、`192.168/16`、`100.64/10`、`169.254/16`（含云元数据）、多播及对应 IPv6 与 `::ffff:` 映射地址，以及 `localhost`、`*.local`、`*.internal` 等主机名。重定向改为手动跟随（最多 5 次），**每一跳**都重新校验；直连时用本机 DNS 校验全部解析结果，走代理时由代理解析、本机只校验字面 IP 与主机名（因此代理自身需要可信）。
+- HTTP 403/404/429/超时映射为受控错误，不向模型返回响应正文。
+
 ### `ask_user`
 
 向用户提问并等待回答，`effect = read`，仅在会话提供 `askUser` 回调时注册（CLI 与 Web UI 均提供）。回答来自用户本人，不标记为不可信。

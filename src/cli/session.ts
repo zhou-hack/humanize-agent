@@ -15,6 +15,7 @@ import { createMemoryTools, type MemoryService } from '../memory/index.js'
 import { loadBuiltin, type LoadedBuiltin } from '../tools/index.js'
 import {
   createAskUserTools,
+  createWebFetchTools,
   createWebSearchTools,
   createWorkspaceManager,
   ToolExecutor,
@@ -183,6 +184,10 @@ async function buildAgent(
     // 始终注册：没有 Tavily Key（或 Tavily 不可用）时回退到 Bing
     ...createWebSearchTools({
       getApiKey: () => options.getTavilyKey?.() ?? options.tavilyApiKey ?? process.env.TAVILY_API_KEY,
+      getProxy: () => options.getSearchProxy?.() ?? process.env.WEB_SEARCH_PROXY
+    }),
+    // 读取搜索结果里的具体网页正文，与 web_search 共用代理
+    ...createWebFetchTools({
       getProxy: () => options.getSearchProxy?.() ?? process.env.WEB_SEARCH_PROXY
     }),
     ...builtinTools
