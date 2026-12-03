@@ -197,6 +197,8 @@ Tavily Key 有两种配置方式，网页设置优先：
 - Web UI：左下角设置 → 网页搜索，保存后立即生效，存放在 `src/data/search-settings.json`（已被 git 忽略）。
 - `.env`：`TAVILY_API_KEY=tvly-your-api-key`。
 
+国内网络通常连不上 Tavily（会静默回退到 Bing）。可以给搜索单独配置 HTTP 代理，只作用于 `web_search`（Tavily 与 Bing），不影响模型请求：网页设置里的「搜索代理」，或 `.env` 里的 `WEB_SEARCH_PROXY=http://127.0.0.1:7897`，网页保存的优先。
+
 搜索只返回标题、链接、摘要（Tavily 另有可选 answer），不获取原始网页正文，结果按不可信外部内容处理。Bing 是解析公开结果页，页面改版或被限流时可能失效，此时会返回明确错误而不是空结果。
 
 ### Skill
