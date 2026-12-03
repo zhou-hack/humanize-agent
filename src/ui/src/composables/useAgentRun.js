@@ -1,5 +1,5 @@
 import { computed, ref, watch } from 'vue'
-import { getHistoryMessages, getState, postJson, streamAgentRun } from '../api'
+import { attachAgentRun, getHistoryMessages, getState, postJson, streamAgentRun } from '../api'
 import { toViewMessages } from './useHistory'
 
 let seq = 0
@@ -191,8 +191,26 @@ export function useAgentRun() {
   }
 
   async function initialize() {
-    applyState(await getState())
+    const state = await getState()
+    applyState(state)
     status.value = running.value ? '执行中' : '待命'
+    if (state.active_run) await resume(state.active_run)
+  }
+
+  // 刷新时任务仍在后台执行：还原任务开始前的消息，再接上事件流（先回放，后实时）
+  async function resume(run) {
+    running.value = false
+    const id = conversationId.value
+    let base = []
+    if (id && run.base_messages > 0) {
+      try {
+        base = (await fetchConversation(id)).slice(0, run.base_messages)
+      } catch {
+        // 还原失败时只显示这一轮任务
+      }
+    }
+    msgs.value = [...base, { id: uid(), kind: 'user', text: run.text }]
+    void startRun(run.text, true).then(advance)
   }
 
   async function setMode(next) {
@@ -239,27 +257,32 @@ export function useAgentRun() {
   }
 
   /** 执行一次任务并返回收尾原因（done / aborted / error / retry），不发下一条排队消息。 */
-  async function startRun(text) {
+  async function startRun(text, resuming = false) {
     if (running.value) return
     steps.value = []
     streamingEl = null
     thinkingEl = null
     running.value = true
     status.value = '执行中'
-    msgs.value.push({ id: uid(), kind: 'user', text })
+    if (!resuming) msgs.value.push({ id: uid(), kind: 'user', text })
     activeController = new AbortController()
 
     let result = 'done'
     let started = false
     try {
-      await streamAgentRun(text, {
-        signal: activeController.signal,
+      const handlers = { signal: activeController.signal, onEvent: event => { started = true; dispatch(event) } }
+      if (resuming) await attachAgentRun(handlers)
+      else {
         // 推理强度取发出时的档位，排队中的消息不记住入队时的选择
-        effort: effort.value === 'ultra' ? 'max' : effort.value,
-        onEvent: event => { started = true; dispatch(event) }
-      })
+        await streamAgentRun(text, { ...handlers, effort: effort.value === 'ultra' ? 'max' : effort.value })
+      }
     } catch (error) {
-      if (!started && error.status === 409) {
+      if (resuming && !started && error.status === 404) {
+        // 重连时任务恰好已结束：直接显示已保存的完整对话
+        running.value = false
+        status.value = '待命'
+        if (conversationId.value) await restoreConversation(conversationId.value).catch(() => {})
+      } else if (!started && error.status === 409) {
         // 请求没被受理：撤回刚加的用户消息，等一会重发
         msgs.value.pop()
         result = 'retry'
@@ -383,7 +406,7 @@ export function useAgentRun() {
   }
 
   // 刷新后把服务端保存的当前对话消息还原到界面，可继续对话
-  async function restoreConversation(id) {
+  async function fetchConversation(id) {
     const restored = []
     for (let offset = 0; ;) {
       const data = await getHistoryMessages(id, offset)
@@ -391,7 +414,11 @@ export function useAgentRun() {
       offset += data.messages.length
       if (!data.has_more || data.messages.length === 0) break
     }
-    msgs.value = restored
+    return restored
+  }
+
+  async function restoreConversation(id) {
+    msgs.value = await fetchConversation(id)
   }
 
   function finishRun(result, message, detail) {

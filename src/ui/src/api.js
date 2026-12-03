@@ -74,6 +74,16 @@ export async function streamAgentRun(text, { signal, effort, onEvent }) {
     body: JSON.stringify({ text, ...(effort ? { effort } : {}) }),
     signal
   })
+  await readEventStream(response, onEvent)
+}
+
+/** 刷新后重新接上正在执行的任务：先回放已有事件，再接实时事件 */
+export async function attachAgentRun({ signal, onEvent }) {
+  const response = await fetch('/api/runs/stream', { signal })
+  await readEventStream(response, onEvent)
+}
+
+async function readEventStream(response, onEvent) {
   if (!response.ok) await throwResponseError(response)
   if (!response.body) throw new Error('浏览器不支持流式响应')
 
