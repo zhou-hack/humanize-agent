@@ -45,6 +45,8 @@ export interface CliSessionOptions {
   defaultDirectory?: string
   builtin?: LoadedBuiltin
   tavilyApiKey?: string
+  /** 每次搜索时读取 Tavily Key，网页设置保存后立即生效；优先于 tavilyApiKey。 */
+  getTavilyKey?: () => string | undefined
   /** workspace 模式下白名单外命令的自动安全审核器。 */
   commandJudge?: CommandJudge
   onBuiltinWarning?: (message: string) => void
@@ -176,7 +178,10 @@ async function buildAgent(
     }),
     ...createMemoryTools({ store: options.memory.store, core: options.memory.core }),
     ...(options.askUser ? createAskUserTools({ requestAnswer: options.askUser }) : []),
-    ...createWebSearchTools({ apiKey: options.tavilyApiKey ?? process.env.TAVILY_API_KEY }),
+    // 始终注册：没有 Tavily Key（或 Tavily 不可用）时回退到 Bing
+    ...createWebSearchTools({
+      getApiKey: () => options.getTavilyKey?.() ?? options.tavilyApiKey ?? process.env.TAVILY_API_KEY
+    }),
     ...builtinTools
   ])
   const currentDirectory = workspace.getSnapshot().current_directory

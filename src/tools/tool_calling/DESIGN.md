@@ -278,7 +278,9 @@ const executor = new ToolExecutor(registry)
 
 ### `web_search`
 
-通过原生 `fetch` 调用 Tavily `POST https://api.tavily.com/search`，仅使用 `TAVILY_API_KEY` 作为 Bearer 凭据；未配置或空白时不注册，不阻断 CLI。配置后在 `workspace` 和 `approval` 中均可用，`effect = read`，结果标记为不可信。
+始终注册，在 `workspace` 和 `approval` 中均可用，`effect = read`，结果标记为不可信。默认通过原生 `fetch` 调用 Tavily `POST https://api.tavily.com/search`，以 Key 作为 Bearer 凭据；Key 每次搜索时通过 `getApiKey` 读取（网页设置 > `TAVILY_API_KEY` 环境变量），保存后无需重启。
+
+回退：没有 Key，或 Tavily 返回 401/403、429、超时、网络错误、5xx、无效响应时，改为请求 `https://www.bing.com/search` 并解析结果页（`b_algo` 条目，还原 `/ck/a` 跳转链接）。Tavily 返回 400/422（参数被拒）不回退。回退成功的结果带 `provider: 'bing'` 与 `fallback_reason`；两个引擎都失败时合并成一条错误；Bing 页面解析不到任何结果时报错而不是返回空数组。`search_depth`、`include_answer` 仅对 Tavily 生效。
 
 - 模型参数为 `query`、`max_results`（默认 5，1–20）、`search_depth`（`basic/advanced/fast/ultra-fast`）和 `include_answer`，不能注入 API Key、endpoint 或 timeout。
 - 默认 30 秒请求超时。401/403、429、400/422、超时、网络错误及无效响应映射为受控工具错误，不向模型返回 API 错误正文。
@@ -480,7 +482,7 @@ Native Handler  → ToolDefinition
 1. 工具注册表、Ajv 参数校验、`effect` 调度、统一结果与错误码、每工具超时和结果截断。
 2. `list_directory`、`read_file`、`search_text`、`edit_file`，含可信 workspace、路径与链接校验、UTF-8 字节/行范围读取、跨平台文本搜索、精确替换和原子写入。
 3. 三档权限 `run_command`，含 workspace 只读单命令 argv 白名单、路径与敏感文件预检、Git/Windows 适配、approval 白名单继承与白名单外审批，以及 approval/open 的任意 shell、精简环境、有界输出和进程树终止。
-4. Tavily `web_search`，含可选环境配置、搜索参数、超时、受控错误、精简结果与不可信内容标记。
+4. `web_search`：Tavily 优先、Bing 回退，含网页/环境配置、搜索参数、超时、受控错误、精简结果与不可信内容标记。
 5. `ask_user` 提问工具（单选、多选、是非、自由输入），含统一答案校验、CLI 与 Web UI 交互，以及编码任务的需求拆解提示词。
 6. 核心、文件、命令、网页搜索与提问工具的自动化测试。
 
