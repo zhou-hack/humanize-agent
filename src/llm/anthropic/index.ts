@@ -70,10 +70,10 @@ export class AnthropicLlmClient implements LlmClient {
   async complete(request: LlmRequest): Promise<LlmResponse> {
     try {
       const params = this.createParams(request)
-      const message = params.max_tokens > NON_STREAMING_MAX_TOKENS
-        ? await this.client.messages.stream(params, { signal: request.signal }).finalMessage()
-        : await this.client.messages.create(params, { signal: request.signal })
-      return mapResponse(message)
+      if (params.max_tokens > NON_STREAMING_MAX_TOKENS) {
+        return await this.collectStream(params, request.signal)
+      }
+      return mapResponse(await this.client.messages.create(params, { signal: request.signal }))
     } catch (error) {
       throw normalizeError(error)
     }
@@ -85,15 +85,85 @@ export class AnthropicLlmClient implements LlmClient {
     onThinking?: (delta: string) => void
   ): Promise<LlmResponse> {
     try {
-      const stream = this.client.messages.stream(this.createParams(request), {
-        signal: request.signal
-      })
-      if (onText) stream.on('text', (delta) => onText(delta))
-      if (onThinking) stream.on('thinking', (delta) => onThinking(delta))
-      return mapResponse(await stream.finalMessage())
+      return await this.collectStream(this.createParams(request), request.signal, onText, onThinking)
     } catch (error) {
       throw normalizeError(error)
     }
+  }
+
+  /**
+   * 自行累积流事件，而不用 SDK 的 `stream().finalMessage()`：SDK 会在流内部解析工具参数，
+   * 兼容服务重复发送参数流时会在流中途抛错导致整轮失败；这里解析失败时降级处理。
+   */
+  private async collectStream(
+    params: MessageCreateParamsNonStreaming,
+    signal: AbortSignal | undefined,
+    onText?: (delta: string) => void,
+    onThinking?: (delta: string) => void
+  ): Promise<LlmResponse> {
+    const events = await this.client.messages.create({ ...params, stream: true }, { signal })
+    let id = ''
+    let model = params.model
+    let stopReason: LlmResponse['stopReason'] = null
+    let inputTokens = 0
+    let outputTokens = 0
+    const blocks = new Map<number, { block: LlmOutputBlock; json: string }>()
+
+    for await (const event of events) {
+      switch (event.type) {
+        case 'message_start':
+          id = event.message.id
+          model = event.message.model
+          inputTokens = event.message.usage.input_tokens
+          outputTokens = event.message.usage.output_tokens
+          break
+        case 'content_block_start': {
+          const start = event.content_block
+          if (start.type === 'text') {
+            blocks.set(event.index, { block: { type: 'text', text: '' }, json: '' })
+          } else if (start.type === 'thinking') {
+            blocks.set(event.index, { block: { type: 'thinking', thinking: '', signature: '' }, json: '' })
+          } else if (start.type === 'tool_use') {
+            blocks.set(event.index, {
+              block: { type: 'tool_use', id: start.id, name: start.name, input: {} },
+              json: ''
+            })
+          }
+          break
+        }
+        case 'content_block_delta': {
+          const entry = blocks.get(event.index)
+          if (!entry) break
+          const { delta } = event
+          if (delta.type === 'text_delta' && entry.block.type === 'text') {
+            entry.block.text += delta.text
+            onText?.(delta.text)
+          } else if (delta.type === 'thinking_delta' && entry.block.type === 'thinking') {
+            entry.block.thinking += delta.thinking
+            onThinking?.(delta.thinking)
+          } else if (delta.type === 'signature_delta' && entry.block.type === 'thinking') {
+            entry.block.signature = delta.signature
+          } else if (delta.type === 'input_json_delta') {
+            entry.json += delta.partial_json
+          }
+          break
+        }
+        case 'message_delta':
+          stopReason = event.delta.stop_reason ?? stopReason
+          outputTokens = event.usage.output_tokens
+          break
+        default:
+          break
+      }
+    }
+
+    const content = [...blocks.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([, entry]) => {
+        if (entry.block.type === 'tool_use') entry.block.input = parseToolInput(entry.json)
+        return entry.block
+      })
+    return { id, model, stopReason, content, usage: { inputTokens, outputTokens } }
   }
 
   private createParams(request: LlmRequest): MessageCreateParamsNonStreaming {
@@ -204,6 +274,50 @@ function mapResponse(message: Message): LlmResponse {
       outputTokens: message.usage.output_tokens
     }
   }
+}
+
+/**
+ * 解析工具参数。部分兼容服务会把同一个工具调用的参数流重复发送（得到 `{...}{...}`），
+ * 此时取第一个完整的 JSON 值；仍无法解析则保留原始文本，交给工具执行层报参数错误。
+ */
+export function parseToolInput(json: string): unknown {
+  if (!json.trim()) return {}
+  try {
+    return JSON.parse(json)
+  } catch {
+    const first = firstJsonValue(json)
+    if (first !== undefined) {
+      try {
+        return JSON.parse(first)
+      } catch {
+        // 保留原文
+      }
+    }
+    return json
+  }
+}
+
+/** 截取文本开头第一个括号配平的 JSON 对象/数组。 */
+function firstJsonValue(text: string): string | undefined {
+  const start = text.search(/\S/)
+  if (start < 0 || (text[start] !== '{' && text[start] !== '[')) return undefined
+  let depth = 0
+  let inString = false
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i]
+    if (inString) {
+      if (ch === '\\') i++
+      else if (ch === '"') inString = false
+    } else if (ch === '"') {
+      inString = true
+    } else if (ch === '{' || ch === '[') {
+      depth++
+    } else if (ch === '}' || ch === ']') {
+      depth--
+      if (depth === 0) return text.slice(start, i + 1)
+    }
+  }
+  return undefined
 }
 
 function loadEnvironment(envPath: string | false | undefined): void {
