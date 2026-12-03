@@ -1,5 +1,5 @@
 <script setup>
-import { computed, reactive } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import ToolIcon from './ToolIcon.vue'
 
 const OTHER = '\u0000other'
@@ -8,6 +8,7 @@ const KINDS = { single: '单选', multiple: '多选', boolean: '是非', text: '
 const props = defineProps({ msg: { type: Object, required: true } })
 const emit = defineEmits(['answer', 'dismiss'])
 
+const step = ref(0)
 const form = reactive({})
 const others = reactive({})
 for (const q of props.msg.questions) {
@@ -32,9 +33,17 @@ function valueOf(q) {
   return picked.length ? picked : null
 }
 
-const missing = computed(() =>
-  props.msg.questions.some(q => q.required !== false && valueOf(q) === null)
-)
+const total = computed(() => props.msg.questions.length)
+const current = computed(() => props.msg.questions[step.value])
+const isLast = computed(() => step.value >= total.value - 1)
+// 逐题作答：只校验当前这一题，提交时前面的题已经逐一通过
+const missing = computed(() => current.value.required !== false && valueOf(current.value) === null)
+
+function next() {
+  if (missing.value) return
+  if (isLast.value) submit()
+  else step.value++
+}
 
 function submit() {
   if (missing.value || props.msg.resolved || props.msg.submitting) return
@@ -73,7 +82,8 @@ const summary = computed(() => (props.msg.answers ?? []).map(a => ({
     </template>
 
     <template v-else-if="!msg.resolved">
-      <fieldset v-for="q in msg.questions" :key="q.id" class="q">
+      <div v-if="total > 1" class="qstep">第 {{ step + 1 }} / {{ total }} 题</div>
+      <fieldset v-for="q in [current]" :key="q.id" class="q">
         <legend>
           {{ q.question }}
           <small>{{ KINDS[q.type] }}<template v-if="q.required === false"> · 可选</template></small>
@@ -121,7 +131,8 @@ const summary = computed(() => (props.msg.answers ?? []).map(a => ({
 
       <div v-if="msg.error" class="q-err">{{ msg.error }}</div>
       <div class="qact">
-        <button class="btn pri" :disabled="missing || msg.submitting" @click="submit">提交回答</button>
+        <button v-if="step > 0" class="btn" :disabled="msg.submitting" @click="step--">上一题</button>
+        <button class="btn pri" :disabled="missing || msg.submitting" @click="next">{{ isLast ? '提交回答' : '下一题' }}</button>
         <button class="btn" :disabled="msg.submitting" @click="emit('dismiss')">跳过</button>
       </div>
     </template>
