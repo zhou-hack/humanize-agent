@@ -111,6 +111,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
   const state = (): Record<string, unknown> => ({
     ...session.snapshot(),
     model: options.llmConfig?.view().model || options.model || null,
+    conversation_id: options.memory.currentConversationId,
     running: active !== undefined || runStarting
   })
 
@@ -174,7 +175,9 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
           throw new HttpError(400, '历史会话 ID 无效')
         }
         const conversation = options.memory.store.findConversation(id)
-        if (!conversation || conversation.status !== 'closed') {
+        // 已归档的对话只读；进行中的当前对话用于刷新后恢复
+        const isCurrent = id === options.memory.currentConversationId
+        if (!conversation || (conversation.status !== 'closed' && !isCurrent)) {
           throw new HttpError(404, '历史会话不存在')
         }
         const offset = integerParam(url, 'offset', 0, 0, Number.MAX_SAFE_INTEGER)
@@ -182,7 +185,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
         sendJson(response, 200, {
           ...getConversationMessages(options.memory.store, id, offset, limit),
           conversation: historyConversation(conversation),
-          read_only: true
+          read_only: !isCurrent
         })
         return
       }
