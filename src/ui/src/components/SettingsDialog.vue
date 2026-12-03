@@ -40,6 +40,7 @@ const info = ref(null)
 // 网页搜索：Tavily Key 留空则保持不变；没有 Key 时自动使用 Bing
 const searchInfo = ref(null)
 const tavilyKey = ref('')
+const searchProxy = ref('')
 const clearTavily = ref(false)
 const tavilyPlaceholder = computed(() => {
   if (clearTavily.value) return '保存后清除已保存的 Key'
@@ -77,6 +78,7 @@ watch(() => props.open, async (open) => {
   loading.value = true
   try {
     searchInfo.value = await getSearchSettings().catch(() => null)
+    searchProxy.value = searchInfo.value?.proxy ?? ''
     info.value = await getLlmSettings()
     Object.assign(form, {
       provider: info.value.provider,
@@ -103,9 +105,10 @@ async function save() {
     const view = await saveLlmSettings(payload())
     info.value = view
     const typed = tavilyKey.value.trim()
-    if (typed || clearTavily.value) {
-      searchInfo.value = await saveSearchSettings({ tavilyApiKey: clearTavily.value ? '' : typed })
-    }
+    const update = {}
+    if (typed || clearTavily.value) update.tavilyApiKey = clearTavily.value ? '' : typed
+    if (searchProxy.value.trim() !== (searchInfo.value?.proxy ?? '')) update.proxy = searchProxy.value.trim()
+    if (Object.keys(update).length) searchInfo.value = await saveSearchSettings(update)
     emit('saved', view)
     emit('close')
   } catch (err) {
@@ -249,6 +252,12 @@ const probeLine = computed(() => {
               </button>
             </div>
             <span class="field-h">默认使用 Tavily；没有 Key 或 Tavily 不可用时自动回退到 Bing</span>
+          </label>
+
+          <label class="field">
+            <span class="field-l">搜索代理</span>
+            <input v-model="searchProxy" class="tx" placeholder="例如 http://127.0.0.1:7897，留空则直连" autocomplete="off">
+            <span class="field-h">只用于网页搜索（Tavily 与 Bing），不影响模型请求。国内访问 Tavily 通常需要代理</span>
           </label>
 
           <div v-if="probing" class="probe">正在测试…</div>
