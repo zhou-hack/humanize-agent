@@ -48,7 +48,12 @@ export interface UiRuntime {
 interface ActiveRun {
   id: string
   controller: AbortController
-  response: ServerResponse
+  text: string
+  /** 任务开始前对话已有的消息数，刷新后据此还原「任务之前」的部分 */
+  baseMessages: number
+  /** 已推送的事件，供刷新后重连的页面回放 */
+  events: Array<{ event: string, data: unknown }>
+  subscribers: Set<ServerResponse>
 }
 
 class HttpError extends Error {
@@ -70,7 +75,9 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
   }>()
 
   const publish = (event: string, data: unknown): void => {
-    if (active) writeEvent(active.response, event, data)
+    if (!active) return
+    active.events.push({ event, data })
+    for (const subscriber of active.subscribers) writeEvent(subscriber, event, data)
   }
   const rejectPendingApprovals = (): void => {
     for (const resolve of pendingApprovals.values()) resolve(false)
@@ -112,8 +119,20 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
     ...session.snapshot(),
     model: options.llmConfig?.view().model || options.model || null,
     conversation_id: options.memory.currentConversationId,
-    running: active !== undefined || runStarting
+    running: active !== undefined || runStarting,
+    active_run: active ? { text: active.text, base_messages: active.baseMessages } : null
   })
+
+  // 任务开始前对话已有的消息数；统计失败不影响任务本身
+  const countMessages = (): number => {
+    const id = options.memory.currentConversationId
+    if (!id) return 0
+    try {
+      return options.memory.store.listMessages(id).length
+    } catch {
+      return 0
+    }
+  }
 
   const server = createServer(async (request, response) => {
     try {
@@ -265,6 +284,22 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
         })
         return
       }
+      if (url.pathname === '/api/runs/stream' && request.method === 'GET') {
+        if (!active) throw new HttpError(404, '当前没有正在执行的任务')
+        const run = active
+        response.writeHead(200, SSE_HEADERS)
+        response.flushHeaders()
+        // 已处理过的审批/提问不再回放，避免刷新后又出现一张已失效的卡片
+        for (const { event, data } of run.events) {
+          const record = data as Record<string, string>
+          if (event === 'approval_request' && !pendingApprovals.has(record.approvalId as string)) continue
+          if (event === 'question_request' && !pendingQuestions.has(record.questionId as string)) continue
+          writeEvent(response, event, data)
+        }
+        run.subscribers.add(response)
+        response.on('close', () => run.subscribers.delete(response))
+        return
+      }
       if (url.pathname === '/api/chat/new' && request.method === 'POST') {
         if (active || runStarting || archiving) {
           throw new HttpError(409, '任务运行或归档期间不能新建对话')
@@ -331,6 +366,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
           const effort = parseEffort(body.effort)
           await runAgent({
             text: body.text.trim(),
+            baseMessages: countMessages(),
             ...(effort !== undefined ? { effort } : {}),
             response,
             session,
@@ -383,6 +419,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
 
 interface RunAgentOptions {
   text: string
+  baseMessages: number
   effort?: AgentRunOptions['effort']
   response: ServerResponse
   session: UiSession
@@ -393,29 +430,29 @@ interface RunAgentOptions {
   recordWorkspace: () => void
 }
 
+const SSE_HEADERS = {
+  'Content-Type': 'text/event-stream; charset=utf-8',
+  'Cache-Control': 'no-cache, no-transform',
+  Connection: 'keep-alive',
+  'X-Accel-Buffering': 'no'
+}
+
 async function runAgent(options: RunAgentOptions): Promise<void> {
   const { response, session } = options
-  response.writeHead(200, {
-    'Content-Type': 'text/event-stream; charset=utf-8',
-    'Cache-Control': 'no-cache, no-transform',
-    Connection: 'keep-alive',
-    'X-Accel-Buffering': 'no'
-  })
+  response.writeHead(200, SSE_HEADERS)
   response.flushHeaders()
 
   const run: ActiveRun = {
     id: randomUUID(),
     controller: new AbortController(),
-    response
+    text: options.text,
+    baseMessages: options.baseMessages,
+    events: [],
+    subscribers: new Set([response])
   }
   options.setActive(run)
-  let completed = false
-  response.on('close', () => {
-    if (!completed) {
-      run.controller.abort()
-      options.rejectPendingApprovals()
-    }
-  })
+  // 页面断开（刷新、关闭）不中止任务：它在后台继续，页面重连后回放事件；中止走 /api/runs/stop
+  response.on('close', () => run.subscribers.delete(response))
 
   options.publish('run_start', { runId: run.id })
   const onEvent = (event: AgentEvent): void => {
@@ -475,11 +512,12 @@ async function runAgent(options: RunAgentOptions): Promise<void> {
         : {})
     })
   } finally {
-    completed = true
     options.recordWorkspace()
     options.rejectPendingApprovals()
     options.clearActive()
-    if (!response.writableEnded) response.end()
+    for (const subscriber of run.subscribers) {
+      if (!subscriber.writableEnded) subscriber.end()
+    }
   }
 }
 
