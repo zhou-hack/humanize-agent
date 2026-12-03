@@ -47,6 +47,8 @@ export interface CliSessionOptions {
   tavilyApiKey?: string
   /** 每次搜索时读取 Tavily Key，网页设置保存后立即生效；优先于 tavilyApiKey。 */
   getTavilyKey?: () => string | undefined
+  /** 每次搜索时读取 web_search 使用的 HTTP 代理；缺省读环境变量 WEB_SEARCH_PROXY。 */
+  getSearchProxy?: () => string | undefined
   /** workspace 模式下白名单外命令的自动安全审核器。 */
   commandJudge?: CommandJudge
   onBuiltinWarning?: (message: string) => void
@@ -180,7 +182,8 @@ async function buildAgent(
     ...(options.askUser ? createAskUserTools({ requestAnswer: options.askUser }) : []),
     // 始终注册：没有 Tavily Key（或 Tavily 不可用）时回退到 Bing
     ...createWebSearchTools({
-      getApiKey: () => options.getTavilyKey?.() ?? options.tavilyApiKey ?? process.env.TAVILY_API_KEY
+      getApiKey: () => options.getTavilyKey?.() ?? options.tavilyApiKey ?? process.env.TAVILY_API_KEY,
+      getProxy: () => options.getSearchProxy?.() ?? process.env.WEB_SEARCH_PROXY
     }),
     ...builtinTools
   ])

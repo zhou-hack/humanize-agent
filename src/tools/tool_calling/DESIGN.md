@@ -282,6 +282,8 @@ const executor = new ToolExecutor(registry)
 
 回退：没有 Key，或 Tavily 返回 401/403、429、超时、网络错误、5xx、无效响应时，改为请求 `https://www.bing.com/search` 并解析结果页（`b_algo` 条目，还原 `/ck/a` 跳转链接）。Tavily 返回 400/422（参数被拒）不回退。回退成功的结果带 `provider: 'bing'` 与 `fallback_reason`；两个引擎都失败时合并成一条错误；Bing 页面解析不到任何结果时报错而不是返回空数组。`search_depth`、`include_answer` 仅对 Tavily 生效。
 
+代理：`getProxy` 每次搜索时读取（网页设置 > `WEB_SEARCH_PROXY` 环境变量），非空时用 undici `ProxyAgent` 作为 `dispatcher` 同时用于 Tavily 与 Bing，仅支持 http/https 代理；地址不变时复用同一个 agent。不影响模型请求。
+
 - 模型参数为 `query`、`max_results`（默认 5，1–20）、`search_depth`（`basic/advanced/fast/ultra-fast`）和 `include_answer`，不能注入 API Key、endpoint 或 timeout。
 - 默认 30 秒请求超时。401/403、429、400/422、超时、网络错误及无效响应映射为受控工具错误，不向模型返回 API 错误正文。
 - 仅返回 query、可选 answer，以及每项结果的 title、url、content、score 和可选 published_date；固定不请求或回传原始网页内容。

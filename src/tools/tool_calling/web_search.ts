@@ -1,3 +1,4 @@
+import { ProxyAgent } from 'undici'
 import { ToolError } from './errors.js'
 import type { ToolDefinition } from './types.js'
 
@@ -11,6 +12,8 @@ export interface WebSearchToolsOptions {
   /** 固定的 key；与 getApiKey 二选一，后者每次搜索时读取，便于网页设置热更新。 */
   apiKey?: string
   getApiKey?: () => string | undefined
+  /** 搜索请求（Tavily 与 Bing）使用的 HTTP 代理，如 http://127.0.0.1:7897；每次搜索时读取。 */
+  getProxy?: () => string | undefined
   fetchImpl?: typeof fetch
   timeoutMs?: number
 }
@@ -32,6 +35,7 @@ export function createWebSearchTools(options: WebSearchToolsOptions = {}): ToolD
     throw new TypeError('timeoutMs 必须是正数')
   }
   const readKey = (): string => (options.getApiKey?.() ?? options.apiKey ?? '').trim()
+  const readDispatcher = proxyDispatcher(() => options.getProxy?.())
 
   return [{
     name: 'web_search',
@@ -62,10 +66,11 @@ export function createWebSearchTools(options: WebSearchToolsOptions = {}): ToolD
       if (!query) throw new ToolError('invalid_args', 'query 不能是空白文本')
 
       const apiKey = readKey()
+      const dispatcher = readDispatcher()
       let tavilyFailure: ToolError | undefined
       if (apiKey) {
         try {
-          return await searchTavily({ query, input, apiKey, fetchImpl, timeoutMs })
+          return await searchTavily({ query, input, apiKey, fetchImpl, timeoutMs, dispatcher })
         } catch (error) {
           // 参数被拒绝是请求本身的问题，换引擎也无济于事；其余失败都值得回退
           if (error instanceof ToolError && error.code === 'invalid_args') throw error
@@ -74,7 +79,7 @@ export function createWebSearchTools(options: WebSearchToolsOptions = {}): ToolD
       }
 
       try {
-        const result = await searchBing({ query, input, fetchImpl, timeoutMs })
+        const result = await searchBing({ query, input, fetchImpl, timeoutMs, dispatcher })
         return tavilyFailure ? { ...result, fallback_reason: tavilyFailure.message } : result
       } catch (error) {
         if (tavilyFailure && error instanceof ToolError) {
@@ -92,12 +97,33 @@ interface TavilyRequest {
   apiKey: string
   fetchImpl: typeof fetch
   timeoutMs: number
+  dispatcher: unknown
 }
 
-async function searchTavily({ query, input, apiKey, fetchImpl, timeoutMs }: TavilyRequest): Promise<Record<string, unknown>> {
+/** 代理地址变化时才重建 ProxyAgent，避免每次搜索都新建连接池。 */
+function proxyDispatcher(read: () => string | undefined): () => unknown {
+  let cachedUrl = ''
+  let cachedAgent: ProxyAgent | undefined
+  return () => {
+    const url = read()?.trim() ?? ''
+    if (!url) return undefined
+    if (url !== cachedUrl) {
+      cachedAgent = new ProxyAgent(url)
+      cachedUrl = url
+    }
+    return cachedAgent
+  }
+}
+
+/** undici 的 dispatcher 不在 DOM 的 RequestInit 类型里，这里统一附加。 */
+function withDispatcher(init: RequestInit, dispatcher: unknown): RequestInit {
+  return dispatcher ? { ...init, dispatcher } as RequestInit : init
+}
+
+async function searchTavily({ query, input, apiKey, fetchImpl, timeoutMs, dispatcher }: TavilyRequest): Promise<Record<string, unknown>> {
   let response: Response
   try {
-    response = await fetchImpl(TAVILY_SEARCH_URL, {
+    response = await fetchImpl(TAVILY_SEARCH_URL, withDispatcher({
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,
@@ -112,12 +138,12 @@ async function searchTavily({ query, input, apiKey, fetchImpl, timeoutMs }: Tavi
         include_raw_content: false
       }),
       signal: AbortSignal.timeout(timeoutMs)
-    })
+    }, dispatcher))
   } catch (error) {
     if (isAbortError(error)) {
       throw new ToolError('timeout', 'Tavily 搜索请求超时')
     }
-    throw new ToolError('internal', '无法连接 Tavily API', true)
+    throw new ToolError('internal', '无法连接 Tavily API（国内网络通常需要在设置里配置搜索代理）', true)
   }
 
   if (!response.ok) throw httpError(response.status)
@@ -136,9 +162,10 @@ interface BingRequest {
   input: WebSearchInput
   fetchImpl: typeof fetch
   timeoutMs: number
+  dispatcher: unknown
 }
 
-async function searchBing({ query, input, fetchImpl, timeoutMs }: BingRequest): Promise<Record<string, unknown>> {
+async function searchBing({ query, input, fetchImpl, timeoutMs, dispatcher }: BingRequest): Promise<Record<string, unknown>> {
   const limit = input.max_results ?? 5
   const url = new URL(BING_SEARCH_URL)
   url.searchParams.set('q', query)
@@ -146,7 +173,7 @@ async function searchBing({ query, input, fetchImpl, timeoutMs }: BingRequest): 
 
   let response: Response
   try {
-    response = await fetchImpl(url, {
+    response = await fetchImpl(url, withDispatcher({
       headers: {
         'User-Agent': BING_USER_AGENT,
         Accept: 'text/html',
@@ -154,7 +181,7 @@ async function searchBing({ query, input, fetchImpl, timeoutMs }: BingRequest): 
       },
       redirect: 'follow',
       signal: AbortSignal.timeout(timeoutMs)
-    })
+    }, dispatcher))
   } catch (error) {
     if (isAbortError(error)) throw new ToolError('timeout', 'Bing 搜索请求超时')
     throw new ToolError('internal', '无法连接 Bing', true)
