@@ -182,6 +182,13 @@ async function handleSend(text) {
   await guard(() => run(text), '发送失败')
 }
 
+// 重试：把这条回复对应的那条用户消息再发一次
+function handleRetry(id) {
+  const index = msgs.value.findIndex(m => m.id === id)
+  const user = msgs.value.slice(0, index).reverse().find(m => m.kind === 'user')
+  if (user) void handleSend(user.text)
+}
+
 async function startNew(path) {
   history.close()
   if (!hasLive.value) {
@@ -291,6 +298,7 @@ async function handleRemove(conversation) {
       @send="handleSend"
       @stop="stop"
       @send-now="sendNow"
+      @retry="handleRetry"
       @decide="decide"
       @answer="answerQuestion"
       @open-side="sideClosed = false"

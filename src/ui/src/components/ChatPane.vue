@@ -19,7 +19,7 @@ const props = defineProps({
   composer: { type: Object, required: true }
 })
 const emit = defineEmits([
-  'send', 'stop', 'send-now', 'decide', 'answer', 'open-side', 'toggle-trace', 'fork',
+  'send', 'stop', 'send-now', 'retry', 'decide', 'answer', 'open-side', 'toggle-trace', 'fork',
   'update:mode', 'update:effort', 'select-workspace', 'history-more', 'history-retry'
 ])
 
@@ -59,6 +59,16 @@ const displayMsgs = computed(() => {
   return out
 })
 const composerRef = ref(null)
+
+// 重试只给实时对话里、任务已结束时的最后一条回复
+const retryId = computed(() => {
+  if (props.view !== 'chat' || props.composer.running) return ''
+  for (let i = props.msgs.length - 1; i >= 0; i--) {
+    if (props.msgs[i].kind === 'agent') return props.msgs[i].id
+    if (props.msgs[i].kind === 'user') return ''
+  }
+  return ''
+})
 
 // 任务在跑、但模型还没给出任何可见内容时（刚发送、工具结果刚回来、思考刚结束），显示「思考中」占位
 const waiting = computed(() => {
@@ -119,6 +129,8 @@ defineExpose({
             v-for="m in displayMsgs"
             :key="m.id"
             :msg="m"
+            :can-retry="m.id === retryId"
+            @retry="emit('retry', m.id)"
             @decide="(id, ok) => emit('decide', id, ok)"
             @answer="(id, answers) => emit('answer', id, answers)" />
         </TransitionGroup>

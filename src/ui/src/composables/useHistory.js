@@ -144,7 +144,8 @@ export function toViewMessages(conversationId, offset, messages) {
   return messages.map((message, index) => ({
     id: `${conversationId}-${offset + index}`,
     kind: message.role === 'user' ? 'user' : message.role === 'assistant' ? 'agent' : 'chip',
-    text: message.role === 'tool' ? truncate(message.text, 80) : message.text
+    text: message.role === 'tool' ? truncate(message.text, 80) : message.text,
+    at: message.created_at
   }))
 }
 

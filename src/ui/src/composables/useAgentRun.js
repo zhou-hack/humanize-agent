@@ -94,7 +94,7 @@ export function useAgentRun() {
       case 'message_delta':
         endThinking()
         if (!streamingEl) {
-          msgs.value.push({ id: uid(), kind: 'agent', text: '', streaming: true })
+          msgs.value.push({ id: uid(), kind: 'agent', text: '', streaming: true, at: Date.now() })
           streamingEl = msgs.value[msgs.value.length - 1]
         }
         streamingEl.text += ev.text
@@ -264,7 +264,7 @@ export function useAgentRun() {
     thinkingEl = null
     running.value = true
     status.value = '执行中'
-    if (!resuming) msgs.value.push({ id: uid(), kind: 'user', text })
+    if (!resuming) msgs.value.push({ id: uid(), kind: 'user', text, at: Date.now() })
     activeController = new AbortController()
 
     let result = 'done'

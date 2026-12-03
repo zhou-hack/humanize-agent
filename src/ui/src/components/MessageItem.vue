@@ -6,12 +6,14 @@ import ToolIcon from './ToolIcon.vue'
 import RefCard from './RefCard.vue'
 import { parseRefs } from '../convRefs'
 import { argSummary, toolLabel } from '../toolSummary'
+import { formatMessageTime } from '../time'
 
 const STATUS = { running: '执行中', ok: '成功', err: '失败', wait: '等待' }
 import { renderMarkdown } from '../markdown'
 
-const props = defineProps({ msg: { type: Object, required: true } })
-const emit = defineEmits(['decide', 'answer'])
+const props = defineProps({ msg: { type: Object, required: true }, canRetry: Boolean })
+const emit = defineEmits(['decide', 'answer', 'retry'])
+const timeText = computed(() => formatMessageTime(props.msg.at))
 
 const copied = ref(false)
 const calls = computed(() => props.msg.group ?? [props.msg])
@@ -42,13 +44,26 @@ function copyText(text) {
       <template v-if="userParts.refs.length">{{ userParts.body }}</template>
       <template v-else>{{ msg.text }}</template>
     </div>
-
-    <div v-else-if="msg.kind === 'agent'" class="msg-a">
-      <div class="markdown" v-html="agentHtml"></div>
-      <button class="msg-copy" title="复制" aria-label="复制" @click="copyText(msg.text)">
+    <div v-if="msg.kind === 'user'" class="msg-tools">
+      <span v-if="timeText" class="msg-time">{{ timeText }}</span>
+      <button class="tool-btn" title="复制" aria-label="复制" @click="copyText(msg.text)">
         <svg v-if="!copied" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
         <svg v-else viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="var(--ok)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
       </button>
+    </div>
+
+    <div v-else-if="msg.kind === 'agent'" class="msg-a">
+      <div class="markdown" v-html="agentHtml"></div>
+      <div v-if="!msg.streaming" class="msg-tools">
+        <button class="tool-btn" title="复制" aria-label="复制" @click="copyText(msg.text)">
+          <svg v-if="!copied" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          <svg v-else viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="var(--ok)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+        </button>
+        <button v-if="canRetry" class="tool-btn" title="重试" aria-label="重试" @click="emit('retry')">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
+        </button>
+        <span v-if="timeText" class="msg-time">{{ timeText }}</span>
+      </div>
     </div>
 
     <details v-else-if="msg.kind === 'chip' && msg.step" class="call" :class="status">

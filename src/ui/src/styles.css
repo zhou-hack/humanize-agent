@@ -233,7 +233,7 @@ pre{margin:0}
 .mention-d{margin-left:10px;font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mention-none{padding:12px 10px;font-size:13px;color:var(--muted)}
 .msg-u{margin-left:auto;max-width:85%;width:fit-content;background:var(--hover);padding:9px 15px;border-radius:16px 16px 4px 16px;white-space:pre-wrap;word-break:break-word}
-.m-user{display:flex}
+.m-user{display:flex;flex-direction:column;align-items:flex-end}
 .msg-u.q{display:flex;flex-direction:column;align-items:flex-end;background:transparent;border:1px dashed var(--line2);color:var(--muted)}
 .q-text{align-self:stretch}
 .q-act{display:flex;align-items:center;gap:10px;height:0;overflow:hidden;opacity:0;font-size:12px;transition:height .15s var(--ease-out),opacity .15s var(--ease-out),margin .15s var(--ease-out)}
@@ -241,10 +241,13 @@ pre{margin:0}
 .q-btn{color:var(--accent-ink);font-size:12px;padding:0}
 .q-btn:hover{text-decoration:underline}
 .msg-u.q:hover .q-act,.msg-u.q:focus-within .q-act{height:18px;margin-top:6px;opacity:1}
-.msg-a{position:relative;font:400 16px/1.75 var(--serif);padding-right:28px}
-.msg-copy{position:absolute;top:0;right:0;width:24px;height:24px;display:grid;place-items:center;color:var(--muted);opacity:0;border-radius:6px;transition:opacity .15s,background-color .15s}
-.msg-a:hover .msg-copy{opacity:.7}
-.msg-copy:hover{opacity:1!important;background:var(--hover)}
+.msg-a{position:relative;font:400 16px/1.75 var(--serif)}
+.msg-tools{display:flex;align-items:center;gap:2px;height:24px;margin-top:2px;color:var(--muted);font:12px var(--sans,inherit);opacity:0;transition:opacity .15s}
+.m:hover .msg-tools,.msg-tools:focus-within{opacity:1}
+.m-user .msg-tools{flex-direction:row-reverse}
+.tool-btn{width:24px;height:24px;display:grid;place-items:center;color:var(--muted);border-radius:6px;transition:background-color .15s,color .15s}
+.tool-btn:hover{background:var(--hover);color:var(--text)}
+.msg-time{padding:0 6px;white-space:nowrap}
 .step-chip{display:inline-block;font-size:12.5px;color:var(--muted);border:1px dashed var(--line2);border-radius:8px;padding:2px 10px}
 .ticon{display:inline-block;flex:none;width:1.2em;height:1.2em;margin-right:.45em;vertical-align:-.24em}
 .ticon svg{display:block;width:100%;height:100%}
