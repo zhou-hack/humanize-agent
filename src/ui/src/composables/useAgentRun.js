@@ -1,5 +1,6 @@
 import { computed, ref, watch } from 'vue'
-import { getState, postJson, streamAgentRun } from '../api'
+import { getHistoryMessages, getState, postJson, streamAgentRun } from '../api'
+import { toViewMessages } from './useHistory'
 
 let seq = 0
 const uid = () => 'm' + (++seq)
@@ -32,6 +33,8 @@ export function useAgentRun() {
   const modeBusy = ref(false)
   const workspace = ref('')
   const defaultWorkspace = ref('')
+  // 服务端当前进行中对话的 id，写入 URL 供刷新后恢复
+  const conversationId = ref(null)
   const liveTitle = computed(() => {
     const first = msgs.value.find(m => m.kind === 'user')
     if (!first) return ''
@@ -67,6 +70,8 @@ export function useAgentRun() {
       case 'run_start':
         running.value = true
         status.value = '执行中'
+        // 对话在第一条消息落库时才创建，稍后再取 id
+        setTimeout(refreshConversationId, 300)
         speedTokens = 0
         speedMs = 0
         break
@@ -366,10 +371,32 @@ export function useAgentRun() {
     workspace.value = state.workspace.current_directory
     defaultWorkspace.value = state.workspace.default_directory
     running.value = state.running
+    conversationId.value = state.conversation_id ?? null
+  }
+
+  async function refreshConversationId() {
+    try {
+      conversationId.value = (await getState()).conversation_id ?? null
+    } catch {
+      // 取不到时保留旧值
+    }
+  }
+
+  // 刷新后把服务端保存的当前对话消息还原到界面，可继续对话
+  async function restoreConversation(id) {
+    const restored = []
+    for (let offset = 0; ;) {
+      const data = await getHistoryMessages(id, offset)
+      restored.push(...toViewMessages(id, offset, data.messages))
+      offset += data.messages.length
+      if (!data.has_more || data.messages.length === 0) break
+    }
+    msgs.value = restored
   }
 
   function finishRun(result, message, detail) {
     running.value = false
+    void refreshConversationId()
     status.value = result === 'done' ? '完成' : result === 'aborted' ? '已中止' : '错误'
     streamingEl = null
     thinkingEl = null
@@ -405,6 +432,7 @@ export function useAgentRun() {
   return {
     msgs, steps, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy, workspace,
     defaultWorkspace, liveTitle, queue,
+    conversationId, restoreConversation,
     initialize, setMode, run, sendNow, stop, decide, answerQuestion, changeWorkspace, newChat, newChatIn
   }
 }

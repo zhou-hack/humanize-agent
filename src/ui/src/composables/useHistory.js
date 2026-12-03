@@ -102,11 +102,7 @@ export function useHistory() {
     try {
       const data = await getHistoryMessages(conversation.id, offset)
       if (id !== messageRequest || selected.value?.id !== conversation.id) return
-      const page = data.messages.map((message, index) => ({
-        id: `${conversation.id}-${offset + index}`,
-        kind: message.role === 'user' ? 'user' : message.role === 'assistant' ? 'agent' : 'chip',
-        text: message.role === 'tool' ? truncate(message.text, 80) : message.text
-      }))
+      const page = toViewMessages(conversation.id, offset, data.messages)
       messages.value = append ? [...messages.value, ...page] : page
       messagesOffset.value = offset + data.messages.length
       messagesHasMore.value = data.has_more
@@ -142,6 +138,14 @@ export function useHistory() {
     messages, messagesHasMore, messagesLoading, messagesError,
     load, setSort, open, openById, close, loadMessages, rename, remove
   }
+}
+
+export function toViewMessages(conversationId, offset, messages) {
+  return messages.map((message, index) => ({
+    id: `${conversationId}-${offset + index}`,
+    kind: message.role === 'user' ? 'user' : message.role === 'assistant' ? 'agent' : 'chip',
+    text: message.role === 'tool' ? truncate(message.text, 80) : message.text
+  }))
 }
 
 function truncate(text, max) {

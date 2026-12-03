@@ -13,7 +13,7 @@ import { useToast } from './composables/useToast'
 
 const {
   msgs, steps, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy,
-  workspace, liveTitle, queue,
+  workspace, liveTitle, queue, conversationId, restoreConversation,
   initialize, setMode, run, sendNow, stop, decide, answerQuestion, changeWorkspace, newChatIn
 } = useAgentRun()
 const history = useHistory()
@@ -101,44 +101,62 @@ async function guard(action, failure) {
   }
 }
 
+let initialized = false
+const onHashChange = () => openFromHash()
+
 // URL hash 记录正在查看的历史对话（#/<uuid>），刷新后据此回到该对话
 const idFromHash = () => decodeURIComponent(location.hash.replace(/^#\/?/, ''))
 
-async function openFromHash() {
+// URL 上应有的 id：查看历史时是该历史对话，否则是进行中的当前对话
+const urlId = computed(() => viewingHistory.value
+  ? history.selected.value.id
+  : hasLive.value ? conversationId.value ?? '' : '')
+
+async function openFromHash(initial = false) {
   const id = idFromHash()
-  if (!id) {
+  // 没有 hash：首次进入默认回到服务端的当前对话
+  const target = id || (initial ? conversationId.value ?? '' : '')
+  if (!target) {
     if (viewingHistory.value) history.close()
     return
   }
-  if (history.selected.value?.id === id || running.value) return
+  if (history.selected.value?.id === target || running.value) return
   try {
-    await history.openById(id)
+    if (target === conversationId.value) {
+      history.close()
+      if (!hasLive.value) await restoreConversation(target)
+      return
+    }
+    await history.openById(target)
   } catch {
     showToast('对话不存在或已被删除')
     history.close()
   }
 }
 
-watch(() => history.selected.value?.id ?? '', (id) => {
-  if (id === idFromHash()) return
+watch(urlId, (id) => {
+  if (!initialized || id === idFromHash()) return
   const url = id ? `#/${encodeURIComponent(id)}` : location.pathname + location.search
   window.history.replaceState(null, '', url)
 })
 
 onMounted(async () => {
   window.addEventListener('keydown', onShortcut)
-  window.addEventListener('hashchange', openFromHash)
+  window.addEventListener('hashchange', onHashChange)
   await guard(initialize, '连接 Agent 失败')
   if (!model.value) {
     firstRun.value = true
     settingsOpen.value = true
   }
   await history.load()
-  await openFromHash()
+  await openFromHash(true)
+  initialized = true
+  const id = urlId.value
+  if (id && id !== idFromHash()) window.history.replaceState(null, '', `#/${encodeURIComponent(id)}`)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onShortcut)
-  window.removeEventListener('hashchange', openFromHash)
+  window.removeEventListener('hashchange', onHashChange)
 })
 
 function onShortcut(event) {
