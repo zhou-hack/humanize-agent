@@ -25,6 +25,7 @@ const TOOL_LABELS = {
   move_path: '移动路径',
   delete_path: '删除路径',
   web_search: '网页搜索',
+  web_fetch: '读取网页',
   read_skill: '读取技能',
   ask_user: '询问用户',
   remember: '写入记忆',
