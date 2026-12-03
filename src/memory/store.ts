@@ -200,6 +200,32 @@ export class MemoryStore {
     })
   }
 
+  /**
+   * 从第 ordinal 条（0 起）用户消息开始，删除它及之后的所有消息，用于「修改后重新生成」。
+   * 返回是否找到该消息；摘要进度超出保留范围时一并回退。
+   */
+  truncateFromUserMessage(conversationId: string, ordinal: number): boolean {
+    return this.transaction(() => {
+      const rows = this.db.prepare(
+        "SELECT id FROM messages WHERE conversation_id = ? AND role = 'user' ORDER BY id"
+      ).all(conversationId) as Array<{ id: number }>
+      const cutoff = rows[ordinal]?.id
+      if (cutoff === undefined) return false
+      this.db.prepare('DELETE FROM messages WHERE conversation_id = ? AND id >= ?')
+        .run(conversationId, cutoff)
+      const kept = this.db.prepare(
+        'SELECT id, created_at FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT 1'
+      ).get(conversationId) as { id: number, created_at: number } | undefined
+      this.db.prepare(`
+        UPDATE conversations
+        SET summarized_msg_id = CASE WHEN COALESCE(summarized_msg_id, 0) > ? THEN ? ELSE summarized_msg_id END,
+            last_message_at = COALESCE(?, last_message_at)
+        WHERE id = ?
+      `).run(kept?.id ?? 0, kept?.id ?? null, kept?.created_at ?? null, conversationId)
+      return true
+    })
+  }
+
   getMessage(id: number): StoredMessage {
     const row = this.db.prepare('SELECT * FROM messages WHERE id = ?').get(id)
     if (!row) {

@@ -27,6 +27,7 @@ const MAX_BODY_BYTES = 64 * 1024
 const EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
 
 type UiSession = Pick<CliSession, 'run' | 'snapshot' | 'cd' | 'setPermission' | 'close'>
+  & Partial<Pick<CliSession, 'resetContext'>>
 
 export interface UiRuntimeOptions {
   memory: Pick<MemoryService, 'startNewConversation' | 'store' | 'currentConversationId'>
@@ -364,6 +365,18 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
             throw new HttpError(400, 'text 不能为空')
           }
           const effort = parseEffort(body.effort)
+          // 修改/重试：从第 N 条用户消息起截断当前对话，再用新文本重新生成
+          if (body.rewind_user_index !== undefined) {
+            const index = body.rewind_user_index
+            const id = options.memory.currentConversationId
+            if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) {
+              throw new HttpError(400, 'rewind_user_index 必须是非负整数')
+            }
+            if (!id || !options.memory.store.truncateFromUserMessage(id, index)) {
+              throw new HttpError(404, '找不到要修改的消息')
+            }
+            session.resetContext?.()
+          }
           await runAgent({
             text: body.text.trim(),
             baseMessages: countMessages(),

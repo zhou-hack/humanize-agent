@@ -332,6 +332,11 @@ ${note}`
     })
   }
 
+  /** 对话消息被外部改动（如截断重发）后，下次运行时从库里重新载入上下文。 */
+  resetContext(): void {
+    this.conversationId = null
+  }
+
   private async prepareConversation(conversationId: string): Promise<void> {
     if (this.conversationId === conversationId) return
 

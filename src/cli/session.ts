@@ -88,6 +88,10 @@ export class CliSession {
     private readonly builtin: LoadedBuiltin
   ) {}
 
+  resetContext(): void {
+    this.agent.resetContext()
+  }
+
   snapshot(): CliSnapshot {
     return { workspace: this.workspace.getSnapshot(), permission: this.permission }
   }
