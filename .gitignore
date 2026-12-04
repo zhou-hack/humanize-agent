@@ -32,6 +32,7 @@ Thumbs.db
 .idea/
 .vscode/
 .trae/
+.claude/
 
 tests
 effort.md
