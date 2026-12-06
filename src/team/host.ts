@@ -1,4 +1,4 @@
-import type { AgentEvent } from '../agent/events.js'
+import type { AgentEvent, TeamMessage } from '../agent/events.js'
 import { ToolError } from '../tools/tool_calling/errors.js'
 import { ToolExecutor } from '../tools/tool_calling/executor.js'
 import type { ToolDefinition } from '../tools/tool_calling/types.js'
@@ -25,14 +25,46 @@ export interface TeamRunHandle {
   finish(signal?: AbortSignal): Promise<void>
 }
 
+export interface TeamChannelState {
+  /** 是否处于多 Agent 模式。 */
+  active: boolean
+  /** 仍在运行或排队的成员角色名，可供 @。 */
+  roles: string[]
+  /** 本次团队运行的频道消息（私聊也可见）。 */
+  messages: TeamMessage[]
+}
+
 /**
  * 团队能力在会话里的入口：主管工具注册一次，每次主管运行开启一个新的编排器。
  * 没有派活的运行不产生任何团队记录。
  */
 export class TeamHost {
   private current: TeamOrchestrator | null = null
+  /** 刚结束的那次运行，任务结束后界面仍可查看它的频道消息。 */
+  private last: TeamOrchestrator | null = null
 
   constructor(private readonly options: TeamHostOptions) {}
+
+  /** 主管每轮请求前读取频道收件箱的钩子；没有进行中的运行时返回空。 */
+  drainLeadInbox = (): ReturnType<TeamOrchestrator['drainLeadInbox']> => this.current?.drainLeadInbox() ?? []
+
+  /** 用户在运行中发消息到频道；没有进行中的运行或没有成员时抛出 ToolError。 */
+  postUserMessage(content: string): { message: TeamMessage; roles: string[] } {
+    const team = this.current
+    if (!team) throw new ToolError('conflict', '当前没有正在执行的团队任务')
+    return team.postUserMessage(content)
+  }
+
+  /** 频道状态：当前成员与消息，供界面展示与 @ 候选；任务结束后仍可查看那次运行的消息。 */
+  channel(): TeamChannelState {
+    const team = this.current ?? this.last
+    if (!team) return { active: false, roles: [], messages: [] }
+    return {
+      active: this.current !== null,
+      roles: this.current ? team.workerRoles() : [],
+      messages: team.messages()
+    }
+  }
 
   /** 注册到主管工具表的团队工具；没有进行中的运行时给出明确错误。 */
   leadTools(): ToolDefinition[] {
@@ -67,7 +99,10 @@ export class TeamHost {
         try {
           await team.finish(signal ?? new AbortController().signal)
         } finally {
-          if (this.current === team) this.current = null
+          if (this.current === team) {
+            this.current = null
+            this.last = team
+          }
         }
       }
     }

@@ -9,11 +9,11 @@ const HELP = `命令：
 /permission [workspace|approval] 无参切换，带参设置权限；open 暂未开放
 /team [on|off] 进入或退出多 Agent 模式；无参切换
 /exit 退出
-运行中按 Ctrl+C 取消当前请求。
+运行中按 Ctrl+C 取消当前请求；多 Agent 模式下运行中输入 @成员名 内容 会直接发到频道。
 `
 
 export type ReplSession = Pick<CliSession, 'run' | 'snapshot' | 'cd' | 'setPermission' | 'close'>
-  & Partial<Pick<CliSession, 'setTeamMode'>>
+  & Partial<Pick<CliSession, 'setTeamMode' | 'postTeamMessage' | 'teamChannel'>>
 
 export interface ReplOptions {
   createSession: (
@@ -110,13 +110,35 @@ export async function runRepl(options: ReplOptions): Promise<void> {
   readline.on('close', onClose)
   readline.setPrompt('> ')
 
+  let session: ReplSession | undefined
+
+  // 多 Agent 模式下、任务运行中：以 @ 开头的输入直接发到频道，不等任务结束。
+  // 不以 @ 开头的输入照旧：等任务结束后作为下一条消息发给主管。
+  const tryPostToChannel = (raw: string): boolean => {
+    if (!activeController || !raw.startsWith('@') || !session?.postTeamMessage) return false
+    try {
+      const { roles } = session.postTeamMessage(raw)
+      output.write(`已发到频道 → ${roles.join('、')}\n`)
+    } catch (error) {
+      writeError(errorOutput, error)
+    }
+    if (!closed) readline.prompt()
+    return true
+  }
+  const nextLine = async (signal?: AbortSignal): Promise<string | null> => {
+    while (true) {
+      const next = await queue.next(signal)
+      if (next === null || !tryPostToChannel(next.trim())) return next
+    }
+  }
+
   const requestApproval: CommandApprovalHandler = async ({ command, cwd, risk }) => {
     output.write(`审批请求\n命令: ${command}\n目录: ${cwd}\n`)
     if (risk === 'destructive') {
       output.write('高风险：可能删除、移动或重命名文件，请核对命令和目录。\n')
     }
     output.write('允许执行？输入 y/yes 批准，其他输入拒绝：\n')
-    const answer = await queue.next(activeController?.signal)
+    const answer = await nextLine(activeController?.signal)
     const normalized = answer?.trim().toLowerCase()
     return normalized === 'y' || normalized === 'yes'
   }
@@ -127,7 +149,7 @@ export async function runRepl(options: ReplOptions): Promise<void> {
     for (const question of questions) {
       writeQuestion(output, question)
       while (true) {
-        const line = await queue.next(activeController?.signal)
+        const line = await nextLine(activeController?.signal)
         if (line === null || line.trim() === '/skip') return { status: 'dismissed' }
         const parsed = parseCliAnswer(question, line)
         if (parsed.ok) {
@@ -140,7 +162,6 @@ export async function runRepl(options: ReplOptions): Promise<void> {
     return { status: 'answered', answers }
   }
 
-  let session: ReplSession | undefined
   try {
     session = await options.createSession(requestApproval, askUser)
     output.write(`humanize-agent CLI\n${HELP}`)
@@ -148,7 +169,7 @@ export async function runRepl(options: ReplOptions): Promise<void> {
     if (!closed) readline.prompt()
 
     while (true) {
-      const line = await queue.next()
+      const line = await nextLine()
       if (line === null) break
       const text = line.trim()
       if (!text) {
@@ -230,9 +251,13 @@ export async function runRepl(options: ReplOptions): Promise<void> {
           return
         }
         if (event.type === 'team_message') {
-          const { from, kind, content } = event.message
-          if (from !== 'lead' && (kind === 'report' || kind === 'ask')) {
+          const { from, kind, content, to } = event.message
+          if (kind === 'report' || kind === 'ask') {
             writeMember(from, `${kind === 'report' ? '交付' : '求助'}：${content}`)
+          } else if (from === 'lead' && kind === 'chat') {
+            output.write(`${to === 'all' ? '[群聊 · 主管]' : `[主管 → ${roles.get(to[0] ?? '') ?? to[0]}]`} ${content}\n`)
+          } else if (from !== 'user' && kind === 'chat') {
+            output.write(`[频道 · ${roles.get(from) ?? from}] ${content}\n`)
           }
           return
         }

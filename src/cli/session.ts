@@ -12,7 +12,7 @@ import {
 import type { LlmClient } from '../llm/types.js'
 import { renderPrompt } from '../prompt/loader.js'
 import { createMemoryTools, type MemoryService } from '../memory/index.js'
-import { TeamHost } from '../team/host.js'
+import { TeamHost, type TeamChannelState } from '../team/host.js'
 import { LEAD_TOOL_LIMITS } from '../team/orchestrator.js'
 import { TeamStore } from '../team/store.js'
 import type { TeamProvider } from '../team/types.js'
@@ -175,6 +175,22 @@ export class CliSession {
     })
   }
 
+  /**
+   * 用户在运行中发消息到频道（多 Agent 模式）：@ 成员即投递给它并抄送主管，不 @ 发给所有人。
+   * 不走会话的串行队列：任务运行期间队列被占着，消息要等任务结束才发出去就失去了插话的意义。
+   */
+  postTeamMessage(content: string): { roles: string[] } {
+    if (!this.team || !this.teamMode) throw new Error('当前不在多 Agent 模式')
+    const { roles } = this.team.postUserMessage(content)
+    return { roles }
+  }
+
+  /** 频道状态：当前成员与消息，供界面展示与 @ 候选。 */
+  teamChannel(): TeamChannelState {
+    if (!this.team || !this.teamMode) return { active: false, roles: [], messages: [] }
+    return this.team.channel()
+  }
+
   /** 进入或退出多 Agent 模式；不带参数时在两者间切换。切换会重建主管的 Agent，对话历史保留。 */
   setTeamMode(enabled?: boolean): Promise<CliSnapshot> {
     return this.serialize(async () => {
@@ -303,6 +319,7 @@ async function buildAgent(
     agentId: 'lead',
     ...(teamProvider ? { toolLimits: LEAD_TOOL_LIMITS } : {}),
     ...(teamGuide ? { dynamicSystem: teamGuide } : {}),
+    ...(team ? { drainBeforeTurn: team.drainLeadInbox } : {}),
     ...(options.contextTokens ? { contextTokens: options.contextTokens } : {}),
     system
   })

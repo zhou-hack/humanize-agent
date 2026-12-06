@@ -31,7 +31,7 @@ const EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'xhigh', 
 const LOGO_FILE = /^\/api\/model-logos\/([a-z0-9-]+)\.png$/
 
 type UiSession = Pick<CliSession, 'run' | 'snapshot' | 'cd' | 'setPermission' | 'close'>
-  & Partial<Pick<CliSession, 'resetContext' | 'setTeamMode'>>
+  & Partial<Pick<CliSession, 'resetContext' | 'setTeamMode' | 'postTeamMessage' | 'teamChannel'>>
 
 export interface UiRuntimeOptions {
   memory: Pick<MemoryService, 'startNewConversation' | 'store' | 'currentConversationId'>
@@ -385,6 +385,23 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
           })
         } catch (error) {
           throw new HttpError(400, error instanceof Error ? error.message : '无法切换多 Agent 模式')
+        }
+        return
+      }
+      // 频道：读取当前成员与消息；用户在运行中发消息到频道（@ 成员或广播）
+      if (url.pathname === '/api/team/channel' && request.method === 'GET') {
+        sendJson(response, 200, session.teamChannel?.() ?? { active: false, roles: [], messages: [] })
+        return
+      }
+      if (url.pathname === '/api/team/messages' && request.method === 'POST') {
+        if (!session.postTeamMessage) throw new HttpError(501, '当前会话不支持多 Agent 模式')
+        const body = await readJson(request)
+        const content = typeof body.content === 'string' ? body.content.trim() : ''
+        if (!content || content.length > 10000) throw new HttpError(400, 'content 需为 1-10000 个字符')
+        try {
+          sendJson(response, 200, session.postTeamMessage(content))
+        } catch (error) {
+          throw new HttpError(409, error instanceof Error ? error.message : '消息未发送')
         }
         return
       }
