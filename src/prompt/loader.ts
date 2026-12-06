@@ -23,6 +23,7 @@ const PROMPT_FILES = {
   'session/tool-budget': 'session.md#tool-budget',
   'session/tool-limit-reached': 'session.md#tool-limit-reached',
   'session/context-summary': 'session.md#context-summary',
+  'session/handoff-summary': 'session.md#handoff-summary',
   'session/interjection': 'session.md#interjection',
   'session/user-interjection': 'session.md#user-interjection',
   'task/summarize': 'task/summarize.md',

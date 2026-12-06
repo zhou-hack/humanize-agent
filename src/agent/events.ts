@@ -1,6 +1,6 @@
 import type { ToolCall, ToolResult } from '../tools/tool_calling/types.js'
 
-export type WorkerStatus = 'queued' | 'running' | 'waiting' | 'done' | 'blocked' | 'cancelled' | 'failed'
+export type WorkerStatus = 'queued' | 'running' | 'waiting' | 'paused' | 'done' | 'blocked' | 'cancelled' | 'failed'
 
 export type TeamMessageKind = 'task' | 'report' | 'ask' | 'chat' | 'system'
 
@@ -29,8 +29,14 @@ export type TeamEvent =
       agentId: string
       status: WorkerStatus
       usage: { inputTokens: number; outputTokens: number }
+      /** 成员被换模型接管后带上新的模型名。 */
+      model?: string
     }
   | { type: 'team_message'; message: TeamMessage }
+  /** 系统规则判定成员疑似卡住；主管在 wait_for 里收到带轨迹的同名事件。 */
+  | { type: 'stall_alert'; agentId: string; role: string; reasons: string[] }
+  /** 主管对成员的一次介入。 */
+  | { type: 'intervention'; agentId: string; role: string; mode: string; summary: string; model?: string }
 
 /** 一次运行对外抛出的事件；agentId 区分主管（'lead'）与成员。 */
 export type AgentEvent =
@@ -38,6 +44,24 @@ export type AgentEvent =
   | { type: 'thinking_delta'; agentId: string; text: string }
   | { type: 'tool_call'; agentId: string; round: number; call: ToolCall }
   | { type: 'tool_result'; agentId: string; round: number; toolUseId: string; result: ToolResult }
+  /**
+   * 一批工具调用执行并回传后：本批是否全部失败、是否有写操作成功、
+   * 累计拦截的重复调用次数与累计用量。卡住检测只读这些信号，不额外调用模型。
+   */
+  | {
+      type: 'round_end'
+      agentId: string
+      round: number
+      failed: boolean
+      wrote: boolean
+      /** 累计拦截的重复调用次数。 */
+      duplicates: number
+      /** 累计实际执行的工具调用次数。 */
+      calls: number
+      usage: { inputTokens: number; outputTokens: number }
+      /** 到这一轮为止是否执行过返回不可信内容的工具。 */
+      untrustedSeen: boolean
+    }
   /** 一次流式 LLM 调用结束后的生成速度素材：输出 token 数与「首个增量到达 → 调用结束」的毫秒数。 */
   | { type: 'llm_speed'; agentId: string; outputTokens: number; generationMs: number }
   | { type: 'context_compacting'; agentId: string; percent: number }

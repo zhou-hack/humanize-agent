@@ -34,6 +34,7 @@ const REPLAY_CHARS = 1500
  */
 export class ToolBudget {
   private executed = 0
+  private duplicateCount = 0
   private readonly seen = new Map<string, ToolResult>()
 
   constructor(
@@ -44,6 +45,11 @@ export class ToolBudget {
 
   get used(): number {
     return this.executed
+  }
+
+  /** 累计拦截的重复调用次数（卡住检测的信号之一）。 */
+  get duplicates(): number {
+    return this.duplicateCount
   }
 
   get exhausted(): boolean {
@@ -57,7 +63,10 @@ export class ToolBudget {
     return calls.map((call): PlannedCall => {
       const key = callKey(call)
       const previous = this.repeatable.has(call.name) ? undefined : this.seen.get(key)
-      if (previous) return { call, rejected: duplicateResult(previous) }
+      if (previous) {
+        this.duplicateCount += 1
+        return { call, rejected: duplicateResult(previous) }
+      }
       if (batchKeys.has(key)) {
         return { call, rejected: reject('本批中已有完全相同的调用，不重复执行，请使用那一个的结果。', false) }
       }

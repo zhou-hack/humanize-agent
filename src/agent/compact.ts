@@ -83,3 +83,54 @@ export function prependSummary(kept: LlmMessage[], summaryText: string): LlmMess
 function clip(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}…[已截断]` : text
 }
+
+/** 工具结果末尾附带的预算提示只对当时有意义，交接时去掉，免得新模型被过期的轮数误导。 */
+const BUDGET_NOTE = /\n?\[系统提示：本次任务已用 \d+\/\d+ 轮、\d+\/\d+ 次工具调用[^\]]*\]/g
+
+function stripBudgetNote(content: string): string {
+  return content.replace(BUDGET_NOTE, '')
+}
+
+const HANDOFF_ARGS_CHARS = 200
+const HANDOFF_RESULT_CHARS = 4000
+
+/**
+ * 跨厂商接管的拆分：除任务说明（第一条消息）外的全部历史，以及最近几次工具调用的结果原文。
+ * 最近的调用/结果对从历史里剔除，它们的结果改以纯文本附在新上下文中（不带工具块，跨协议安全）。
+ */
+export function splitForHandoff(
+  messages: LlmMessage[],
+  recentCalls = 3
+): { middle: LlmMessage[]; recent: string } {
+  const calls = new Map<string, string>()
+  const results: Array<{ id: string; content: string }> = []
+
+  for (const message of messages) {
+    if (!Array.isArray(message.content)) continue
+    for (const block of message.content) {
+      if (block.type === 'tool_use') {
+        calls.set(block.id, `${block.name}(${clip(JSON.stringify(block.input), HANDOFF_ARGS_CHARS)})`)
+      } else if (block.type === 'tool_result') {
+        results.push({ id: block.toolUseId, content: stripBudgetNote(block.content) })
+      }
+    }
+  }
+
+  const kept = results.slice(-recentCalls)
+  const keptIds = new Set(kept.map((result) => result.id))
+  const belongsToKept = (message: LlmMessage): boolean => {
+    if (!Array.isArray(message.content)) return false
+    const blocks = message.content
+    const toolUses = blocks.filter((block) => block.type === 'tool_use')
+    const toolResults = blocks.filter((block) => block.type === 'tool_result')
+    if (toolUses.length > 0) return toolUses.every((block) => keptIds.has(block.id))
+    if (toolResults.length > 0) return toolResults.every((block) => keptIds.has(block.toolUseId))
+    return false
+  }
+
+  const middle = messages.slice(1).filter((message) => !belongsToKept(message))
+  const recent = kept
+    .map((result) => `- ${calls.get(result.id) ?? result.id}\n结果：${clip(result.content, HANDOFF_RESULT_CHARS)}`)
+    .join('\n\n')
+  return { middle, recent }
+}

@@ -132,8 +132,13 @@ export class Agent {
   private runQueue: Promise<void> = Promise.resolve()
   /** 最近一次真实用量对应的消息数，用来估算其后新增内容。 */
   private usageAnchor: { tokens: number; count: number } | null = null
+  /** 本次运行的工具上下文；运行结束后清空。 */
+  private activeContext: ToolContext | undefined
+  /** 当前使用的模型客户端；跨厂商接管时在轮边界换掉。 */
+  private llm: LlmClient
 
   constructor(private readonly options: AgentOptions) {
+    this.llm = options.llm
     this.timeoutMs = options.timeoutMs ?? DEFAULT_AGENT_TIMEOUT_MS
     this.maxContextChars = options.maxContextChars ?? DEFAULT_MAX_CONTEXT_CHARS
     this.agentId = options.agentId ?? 'lead'
@@ -222,6 +227,7 @@ export class Agent {
         agentId,
         signal
       }
+      this.activeContext = context
       const usage = { inputTokens: 0, outputTokens: 0 }
       const finish = (response: LlmResponse): AgentRunResult => ({
         conversationId: conversation.id,
@@ -312,6 +318,7 @@ export class Agent {
           return result
         })
 
+        let wrote = false
         for (const [index, call] of calls.entries()) {
           const result = results[index]
           if (!result) {
@@ -324,6 +331,7 @@ export class Agent {
             toolUseId: call.id,
             result
           })
+          if (result.ok && this.options.registry.get(call.name)?.definition.effect !== 'read') wrote = true
 
           const content = JSON.stringify(result)
           const stored: StoredToolResult = { toolUseId: call.id, name: call.name, result }
@@ -337,7 +345,8 @@ export class Agent {
           })
         }
 
-        failedBatches = results.every((result) => !result?.ok) ? failedBatches + 1 : 0
+        const batchFailed = results.every((result) => !result?.ok)
+        failedBatches = batchFailed ? failedBatches + 1 : 0
         // 把剩余预算和待处理消息告诉模型，让它自己收敛；只附在发给模型的结果上，不写入库
         const lastResult = completedToolResults.at(-1)
         if (lastResult) {
@@ -359,6 +368,17 @@ ${renderInterjections(inbox)}`
         pendingToolUses = []
         completedToolResults = []
 
+        emit({
+          type: 'round_end',
+          agentId,
+          round: toolRounds,
+          failed: batchFailed,
+          wrote,
+          duplicates: budget.duplicates,
+          calls: budget.used,
+          usage: { ...usage },
+          untrustedSeen: context.untrustedSeen
+        })
         const ended = calls.some((call, index) => terminalTools.has(call.name) && results[index]?.ok === true)
         if (ended) {
           return finish(response)
@@ -374,6 +394,7 @@ ${renderInterjections(inbox)}`
       throw error
     } finally {
       clearTimeout(timer)
+      this.activeContext = undefined
       runOptions.signal?.removeEventListener('abort', onExternalAbort)
     }
   }
@@ -425,6 +446,43 @@ ${renderInterjections(inbox)}`
   /** 对话消息被外部改动（如截断重发）后，下次运行时从库里重新载入上下文。 */
   resetContext(): void {
     this.conversationId = null
+  }
+
+  /** 换模型客户端；只在轮边界（gate 里）调用，不打断进行中的 LLM 调用。 */
+  setLlm(llm: LlmClient): void {
+    this.llm = llm
+  }
+
+  /** 当前上下文的副本；跨厂商接管时用来生成交接摘要。 */
+  snapshotMessages(): LlmMessage[] {
+    return this.messages.map((message) => ({ ...message }))
+  }
+
+  /**
+   * 跨厂商接管：用任务说明、交接摘要和最近的工具结果原文重建上下文，只留一条纯文本的用户消息。
+   * 不带工具调用块，思考块和工具块的协议差异由各适配层自己过滤。
+   */
+  resetForHandoff(summary: string, recent: string): void {
+    const first = this.messages[0]
+    const task = typeof first?.content === 'string' ? first.content : renderTranscript(first ? [first] : [])
+    const parts = [task]
+    if (summary) parts.push(renderPrompt('session/handoff-summary', { summary }))
+    if (recent) parts.push(`[以下是最近几次工具调用的结果原文，可直接使用]\n${recent}`)
+    this.messages = [{ role: 'user', content: parts.join('\n\n') }]
+    this.usageAnchor = null
+  }
+
+  /**
+   * 在成员的工具集、执行器和上下文里代它执行一次工具调用（命令审核、人工审批、污染标记都一样）。
+   * 成员没有在运行时抛出错误；不计入成员自己的工具预算。
+   */
+  async executeExternal(call: ToolCall): Promise<{ result: ToolResult; untrusted: boolean }> {
+    const context = this.activeContext
+    if (!context) throw new Error('Agent 当前没有在运行')
+    const tool = this.options.registry.get(call.name)
+    if (!tool) throw new Error(`工具不存在: ${call.name}`)
+    const result = await this.options.executor.execute(call, context)
+    return { result, untrusted: tool.definition.untrustedResult === true }
   }
 
   private async prepareConversation(conversationId: string): Promise<void> {
@@ -494,7 +552,7 @@ ${renderInterjections(inbox)}`
         renderTranscript(this.messages.slice(0, split)),
         Math.floor(window * CHARS_PER_TOKEN * 0.6)
       )
-      const response = await waitFor(this.options.llm.complete({
+      const response = await waitFor(this.llm.complete({
         system: renderPrompt('task/compact'),
         messages: [{ role: 'user', content: transcript }],
         maxTokens: 4096,
@@ -531,12 +589,12 @@ ${renderInterjections(inbox)}`
     const agentId = this.agentId
     const markDelta = (): void => { firstDeltaAt ??= performance.now() }
     const pending = onEvent
-      ? this.options.llm.stream(
+      ? this.llm.stream(
           request,
           (text) => { markDelta(); onEvent({ type: 'text_delta', agentId, text }) },
           (text) => { markDelta(); onEvent({ type: 'thinking_delta', agentId, text }) }
         )
-      : this.options.llm.complete(request)
+      : this.llm.complete(request)
     const response = await waitFor(pending, signal)
     if (onEvent && firstDeltaAt !== null) {
       onEvent({
@@ -819,7 +877,7 @@ function withTurnNote(system: string | undefined, note: string): string | undefi
   return system ? `${system}\n\n${note}` : note
 }
 
-function responseText(response: LlmResponse): string {
+export function responseText(response: LlmResponse): string {
   return response.content.flatMap((block) => block.type === 'text' ? [block.text] : []).join('\n')
 }
 
