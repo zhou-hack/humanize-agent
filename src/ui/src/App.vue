@@ -42,7 +42,13 @@ const title = computed(() => {
   if (view.value === 'chat') return `${liveTitle.value} · ${baseName(workspace.value)}`
   return ''
 })
-const shownMsgs = computed(() => view.value === 'history' ? history.messages.value : msgs.value)
+// 历史消息没有记录生成它的模型，Agent 回复的头部显示当前配置的模型
+const shownMsgs = computed(() => {
+  if (view.value !== 'history') return msgs.value
+  return history.messages.value.map((message) =>
+    message.kind === 'agent' ? { ...message, model: message.model || model.value } : message
+  )
+})
 
 
 const groups = computed(() => {
@@ -326,7 +332,7 @@ async function handleRemove(conversation) {
       @history-retry="history.loadMessages(false)" />
 
     <aside class="trace">
-      <TraceDrawer :steps="steps" :agents="agents" :status="status" :tokens="tokens" @close="traceOpen = false" />
+      <TraceDrawer :steps="steps" :agents="agents" :lead-model="model" :status="status" :tokens="tokens" @close="traceOpen = false" />
     </aside>
 
     <SearchModal

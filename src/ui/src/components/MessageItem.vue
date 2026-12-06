@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import ApprovalCard from './ApprovalCard.vue'
 import QuestionCard from './QuestionCard.vue'
 import ToolIcon from './ToolIcon.vue'
+import ModelAvatar from './ModelAvatar.vue'
 import RefCard from './RefCard.vue'
 import { parseRefs } from '../convRefs'
 import { argSummary, toolLabel } from '../toolSummary'
@@ -104,6 +105,12 @@ function copyText(text) {
     </template>
 
     <div v-else-if="msg.kind === 'agent'" class="msg-a">
+      <div v-if="msg.model" class="msg-who">
+        <ModelAvatar :model="msg.model" :name="msg.agentName" :size="26" />
+        <span class="nm">{{ msg.agentName || msg.model }}</span>
+        <span class="ai-tag">AI</span>
+        <span v-if="timeText" class="tm">{{ timeText }}</span>
+      </div>
       <div class="markdown" v-html="agentHtml"></div>
       <div v-if="!msg.streaming" class="msg-tools">
         <button class="tool-btn" title="复制" aria-label="复制" @click="copyText(msg.text)">
@@ -113,7 +120,7 @@ function copyText(text) {
         <button v-if="canRetry" class="tool-btn" title="重试" aria-label="重试" @click="emit('retry')">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
         </button>
-        <span v-if="timeText" class="msg-time">{{ timeText }}</span>
+        <span v-if="timeText && !msg.model" class="msg-time">{{ timeText }}</span>
       </div>
     </div>
 

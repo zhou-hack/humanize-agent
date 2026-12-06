@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
+import ModelAvatar from './ModelAvatar.vue'
 import TraceStep from './TraceStep.vue'
 
 const props = defineProps({
@@ -7,7 +8,9 @@ const props = defineProps({
   status: { type: String, required: true },
   tokens: { type: Number, required: true },
   /** 团队成员：[{ id, role, model, task, status, usage, timeline }] */
-  agents: { type: Array, default: () => [] }
+  agents: { type: Array, default: () => [] },
+  /** 主管的模型名，用于页签上的头像 */
+  leadModel: { type: String, default: '' }
 })
 const emit = defineEmits(['close'])
 
@@ -18,10 +21,11 @@ const STATUS = {
 
 const active = ref('lead')
 const tabs = computed(() => [
-  { id: 'lead', label: '主管', count: props.steps.length },
+  { id: 'lead', label: '主管', model: props.leadModel, count: props.steps.length },
   ...props.agents.map((agent) => ({
     id: agent.id,
     label: agent.role,
+    model: agent.model,
     count: agent.timeline.filter((entry) => entry.kind === 'step').length
   }))
 ])
@@ -49,14 +53,20 @@ watch(tabs, (list) => {
         role="tab"
         :aria-selected="tab.id === active"
         @click="active = tab.id">
+        <ModelAvatar :model="tab.model" :name="tab.label" :size="18" />
         {{ tab.label }}<i>{{ tab.count }}</i>
       </button>
     </div>
 
     <template v-if="member">
+      <div class="twho">
+        <ModelAvatar :model="member.model" :name="member.role" :size="24" />
+        <b>{{ member.role }}</b>
+        <span class="ai-tag">AI</span>
+        <span>{{ member.model || '—' }}</span>
+      </div>
       <div class="stat">
         <span>状态 <b>{{ STATUS[member.status] ?? member.status }}</b></span>
-        <span>模型 <b>{{ member.model || '—' }}</b></span>
         <span><b>{{ member.usage.inputTokens + member.usage.outputTokens }}</b> tokens</span>
       </div>
       <div class="trace-body">

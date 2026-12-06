@@ -184,7 +184,8 @@ export function useAgentRun() {
       case 'message_delta':
         endThinking()
         if (!streamingEl) {
-          msgs.value.push({ id: uid(), kind: 'agent', text: '', streaming: true, at: Date.now() })
+          // 回复头部显示模型 logo 与名字
+          msgs.value.push({ id: uid(), kind: 'agent', text: '', streaming: true, at: Date.now(), model: model.value })
           streamingEl = msgs.value[msgs.value.length - 1]
         }
         streamingEl.text += ev.text
@@ -560,6 +561,10 @@ export function useAgentRun() {
       restored.push(...toViewMessages(id, offset, data.messages))
       offset += data.messages.length
       if (!data.has_more || data.messages.length === 0) break
+    }
+    // 历史消息没有记录生成它的模型，头部显示当前配置的模型
+    for (const message of restored) {
+      if (message.kind === 'agent') message.model = model.value
     }
     return restored
   }
