@@ -18,6 +18,7 @@ export {
   LLM_NOT_CONFIGURED_MESSAGE,
   SwitchableLlmClient
 } from './switchable.js'
+export { withModel } from './with_model.js'
 export type {
   LlmClient,
   LlmEffort,

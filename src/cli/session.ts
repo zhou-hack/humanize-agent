@@ -12,6 +12,10 @@ import {
 import type { LlmClient } from '../llm/types.js'
 import { renderPrompt } from '../prompt/loader.js'
 import { createMemoryTools, type MemoryService } from '../memory/index.js'
+import { TeamHost } from '../team/host.js'
+import { LEAD_TOOL_LIMITS } from '../team/orchestrator.js'
+import { TeamStore } from '../team/store.js'
+import type { TeamProvider } from '../team/types.js'
 import { loadBuiltin, type LoadedBuiltin } from '../tools/index.js'
 import {
   createAskUserTools,
@@ -20,6 +24,7 @@ import {
   createWorkspaceManager,
   ToolExecutor,
   ToolRegistry,
+  WriteLock,
   type AskUserHandler,
   type CommandApprovalHandler,
   type CommandJudge,
@@ -53,6 +58,11 @@ export interface CliSessionOptions {
   /** workspace 模式下白名单外命令的自动安全审核器。 */
   commandJudge?: CommandJudge
   onBuiltinWarning?: (message: string) => void
+  /**
+   * 提供后启用团队模式：主管可以按模型名把任务派给成员。
+   * 不提供时行为与单 Agent 完全一致。
+   */
+  team?: TeamProvider
 }
 
 export function getDefaultWorkspaceDirectory(
@@ -70,8 +80,8 @@ export async function createCliSession(options: CliSessionOptions): Promise<CliS
     const defaultDirectory = options.defaultDirectory ?? getDefaultWorkspaceDirectory()
     await mkdir(defaultDirectory, { recursive: true })
     const workspace = await createWorkspaceManager({ defaultDirectory })
-    const agent = await buildAgent(workspace, 'workspace', options, builtin)
-    return new CliSession(defaultDirectory, workspace, 'workspace', agent, options, builtin)
+    const { agent, team } = await buildAgent(workspace, 'workspace', options, builtin)
+    return new CliSession(defaultDirectory, workspace, 'workspace', agent, team, options, builtin)
   } catch (error) {
     await builtin.close()
     throw error
@@ -89,6 +99,7 @@ export class CliSession {
     private workspace: WorkspaceManager,
     private permission: CliPermission,
     private agent: Agent,
+    private team: TeamHost | undefined,
     private readonly options: CliSessionOptions,
     private readonly builtin: LoadedBuiltin
   ) {}
@@ -105,10 +116,15 @@ export class CliSession {
     return this.serialize(() => {
       const notice = this.pendingPermissionNotice
       this.pendingPermissionNotice = undefined
-      return this.agent.run(notice
-        ? { ...options, text: `${notice}\n\n${options.text}` }
-        : options
-      )
+      const text = notice ? `${notice}\n\n${options.text}` : options.text
+      if (!this.team) return this.agent.run({ ...options, text })
+
+      // 成员事件与主管事件走同一个回调；主管结束后中止仍在运行的成员
+      const onEvent = (event: Parameters<NonNullable<AgentRunOptions['onEvent']>>[0]): void => {
+        options.onEvent?.(event)
+      }
+      const team = this.team.begin(text, onEvent)
+      return this.agent.run({ ...options, text, onEvent }).finally(() => team.finish(options.signal))
     })
   }
 
@@ -118,9 +134,10 @@ export class CliSession {
       const target = resolve(this.workspace.getSnapshot().current_directory, directory)
       const candidate = await createWorkspaceManager({ defaultDirectory: this.defaultDirectory })
       await candidate.selectDirectory(target)
-      const agent = await buildAgent(candidate, this.permission, this.options, this.builtin)
+      const { agent, team } = await buildAgent(candidate, this.permission, this.options, this.builtin)
       this.workspace = candidate
       this.agent = agent
+      this.team = team
       return this.snapshot()
     })
   }
@@ -135,10 +152,11 @@ export class CliSession {
       const previous = this.permission
       const candidate = await createWorkspaceManager({ defaultDirectory: this.defaultDirectory })
       await candidate.selectDirectory(this.workspace.getSnapshot().current_directory)
-      const agent = await buildAgent(candidate, next, this.options, this.builtin)
+      const { agent, team } = await buildAgent(candidate, next, this.options, this.builtin)
       this.workspace = candidate
       this.permission = next
       this.agent = agent
+      this.team = team
       if (previous !== next) {
         this.pendingPermissionNotice = renderPrompt('session/permission-notice', { previous, next })
       }
@@ -164,16 +182,22 @@ export class CliSession {
   }
 }
 
+interface BuiltAgent {
+  agent: Agent
+  team: TeamHost | undefined
+}
+
 async function buildAgent(
   workspace: WorkspaceManager,
   permission: CliPermission,
   options: CliSessionOptions,
   builtin: LoadedBuiltin
-): Promise<Agent> {
+): Promise<BuiltAgent> {
   const builtinTools = permission === 'workspace'
     ? builtin.tools.filter((tool) => tool.effect === 'read')
     : builtin.tools
-  const registry = new ToolRegistry([
+  // 成员从同一组工具里按名字挑子集：权限、审批与命令审核都与会话一致
+  const baseTools = [
     ...await workspace.createTools({
       mode: permission,
       requestApproval: options.requestApproval,
@@ -191,7 +215,9 @@ async function buildAgent(
       getProxy: () => options.getSearchProxy?.() ?? process.env.WEB_SEARCH_PROXY
     }),
     ...builtinTools
-  ])
+  ]
+  const registry = new ToolRegistry(baseTools)
+  const writeLock = new WriteLock()
   const currentDirectory = workspace.getSnapshot().current_directory
   const permissionContext = permission === 'workspace'
     ? options.commandJudge
@@ -201,24 +227,49 @@ async function buildAgent(
       ? renderPrompt('init/permission-approval-judge')
       : renderPrompt('init/permission-approval')
   const workspaceContext = renderPrompt('init/workspace', { currentDirectory, permissionContext })
+  // 团队模式下主管要留出轮数派活、等待与核对，预算按主管的 40 轮 / 120 次
+  const leadLimits = options.team ? LEAD_TOOL_LIMITS : { maxRounds: MAX_TOOL_ROUNDS, maxCalls: MAX_TOOL_CALLS }
   const toolUseGuide = renderPrompt('init/tool-guide', {
-    maxToolRounds: MAX_TOOL_ROUNDS,
-    maxToolCalls: MAX_TOOL_CALLS,
+    maxToolRounds: leadLimits.maxRounds,
+    maxToolCalls: leadLimits.maxCalls,
     maxParallel: MAX_PARALLEL_TOOL_CALLS
   })
   const requirementGuide = renderPrompt(
     options.askUser ? 'init/requirement-breakdown-ask' : 'init/requirement-breakdown'
   )
   const answerGuide = renderPrompt('init/answer-guide')
-  const system = [options.system, builtin.system, toolUseGuide, answerGuide, requirementGuide, workspaceContext]
+  const teamGuide = options.team
+    ? renderPrompt('init/team-lead', { models: options.team.models().join('、') || '（无）' })
+    : ''
+  const system = [
+    options.system, builtin.system, toolUseGuide, answerGuide, requirementGuide, teamGuide, workspaceContext
+  ]
     .filter((part): part is string => Boolean(part?.trim()))
     .join('\n')
-  return new Agent({
+
+  let team: TeamHost | undefined
+  if (options.team) {
+    team = new TeamHost({
+      store: new TeamStore(options.memory.store),
+      workerTools: baseTools,
+      writeLock,
+      team: options.team,
+      workerSystem: [builtin.system, workspaceContext]
+        .filter((part): part is string => Boolean(part?.trim()))
+        .join('\n')
+    })
+    for (const tool of team.leadTools()) registry.register(tool)
+  }
+
+  const agent = new Agent({
     memory: options.memory,
     llm: options.llm,
     registry,
-    executor: new ToolExecutor(registry),
+    executor: new ToolExecutor(registry, { writeLock }),
+    agentId: 'lead',
+    ...(options.team ? { toolLimits: LEAD_TOOL_LIMITS } : {}),
     ...(options.contextTokens ? { contextTokens: options.contextTokens } : {}),
     system
   })
+  return { agent, team }
 }

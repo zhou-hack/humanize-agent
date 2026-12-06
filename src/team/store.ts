@@ -57,12 +57,8 @@ export class TeamStore {
     `).run(run.id, run.conversationId, run.task, run.status, run.createdAt, run.endedAt)
   }
 
-  endRun(id: string, status: TeamRunStatus, endedAt: number, conversationId: string | null): void {
-    this.db.prepare(`
-      UPDATE team_runs
-      SET status = ?, ended_at = ?, conversation_id = COALESCE(?, conversation_id)
-      WHERE id = ?
-    `).run(status, endedAt, conversationId, id)
+  endRun(id: string, status: TeamRunStatus, endedAt: number): void {
+    this.db.prepare('UPDATE team_runs SET status = ?, ended_at = ? WHERE id = ?').run(status, endedAt, id)
   }
 
   addAgent(agent: TeamAgentRecord): void {

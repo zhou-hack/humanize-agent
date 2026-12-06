@@ -6,18 +6,17 @@ import {
   type AgentRunResult,
   type Interjection
 } from '../agent/index.js'
+import type { TeamMessage } from '../agent/events.js'
 import { renderPrompt } from '../prompt/loader.js'
 import { ToolError } from '../tools/tool_calling/errors.js'
 import type { ToolExecutor } from '../tools/tool_calling/executor.js'
 import { ToolRegistry } from '../tools/tool_calling/registry.js'
 import type { ToolContext, ToolDefinition } from '../tools/tool_calling/types.js'
-import type { TeamMessage } from '../agent/events.js'
 import type { TeamStore } from './store.js'
 import {
   ASK_LEAD_TIMEOUT_MS,
   MAX_WAIT_MS,
   WORKER_FORBIDDEN_TOOLS,
-  createLeadTools,
   createWorkerTools,
   grantableToolNames,
   type DelegateInput,
@@ -25,14 +24,19 @@ import {
   type ReportInput,
   type WaitResult
 } from './tools.js'
-import type { LeadEvent, TeamModelResolver, WorkerStatus } from './types.js'
+import type { LeadEvent, TeamProvider, WorkerStatus } from './types.js'
 
+/** 主管默认预算：40 轮 / 120 次工具调用。 */
+export const LEAD_TOOL_LIMITS = { maxRounds: 40, maxCalls: 120 }
 /** 成员默认预算：沿用单 Agent 的 8 轮 / 20 次；主管可在派活时调整。 */
 export const WORKER_TOOL_LIMITS = { maxRounds: 8, maxCalls: 20 }
-const MAX_WORKER_ROUNDS = 40
-const MAX_WORKER_CALLS = 120
 /** 成员单次运行的墙钟上限；等待主管回复期间不计时。 */
 export const WORKER_TIMEOUT_MS = 600_000
+/** 团队级总 token 预算；超出后提醒主管收尾。 */
+export const DEFAULT_TEAM_TOKEN_BUDGET = 2_000_000
+
+const MAX_WORKER_ROUNDS = 40
+const MAX_WORKER_CALLS = 120
 /** 主管结束后等待成员退出收尾的时间。 */
 const SHUTDOWN_GRACE_MS = 5000
 const MAX_TASK_CHARS = 20_000
@@ -46,13 +50,12 @@ export interface TeamOrchestratorOptions {
   workerTools: ToolDefinition[]
   /** 为成员构建执行器；所有执行器必须共用同一把写锁。 */
   createExecutor: (registry: ToolRegistry) => ToolExecutor
-  models: TeamModelResolver
-  maxConcurrentWorkers: number
-  maxWorkersPerTask: number
-  /** 团队级总 token 预算；超出后提醒主管收尾。 */
-  totalTokenBudget?: number
+  /** 按模型名取成员客户端，以及团队设置里的并发上限。 */
+  team: TeamProvider
   /** 成员的固定系统提示（工作区、权限、可用技能），不含团队规则。 */
   workerSystem: string
+  /** 团队级总 token 预算；缺省不提醒。 */
+  totalTokenBudget?: number
 }
 
 interface Worker {
@@ -80,6 +83,7 @@ export type TeamEventSink = (event: AgentEvent) => void
 /**
  * 一次团队运行的编排器：主管的一次任务对应一个实例。
  * 负责成员生命周期、并发排队、事件分发、污染标记传递与团队预算。
+ * 团队运行的数据库记录在第一次派活时才创建，没有派活的运行不留痕迹。
  */
 export class TeamOrchestrator {
   private readonly workers = new Map<string, Worker>()
@@ -87,8 +91,8 @@ export class TeamOrchestrator {
   private readonly pending: LeadEvent[] = []
   private readonly waiters = new Set<(events: LeadEvent[], aborted: boolean) => void>()
   private running = 0
+  private task = ''
   private teamRunId = ''
-  private conversationId: string | null = null
   private budgetNotified = false
   private disposed = false
   /** 成员交付过不可信内容：主管读到后同样不可信。 */
@@ -104,49 +108,19 @@ export class TeamOrchestrator {
     return grantableToolNames(this.options.workerTools)
   }
 
-  /** 已单独配置的成员模型名，供注入主管提示。 */
-  get workerModels(): string[] {
-    return this.options.models.models()
-  }
-
-  /** 把主管工具注册进主管自己的工具表。 */
-  registerLeadTools(registry: ToolRegistry): void {
-    for (const tool of createLeadTools({
-      delegate: (input, context) => this.delegate(input, context),
-      waitFor: (timeoutMs, context) => this.waitFor(timeoutMs, context),
-      sendMessage: (to, content) => this.sendMessage(to, content),
-      cancel: (agentId, reason) => this.cancel(agentId, reason)
-    }, this.workerToolNames)) {
-      registry.register(tool)
-    }
-  }
-
-  /** 记录这次团队运行并关联主会话；由会话层在主管开始运行前调用。 */
-  begin(conversationId: string | null, task: string): void {
-    if (this.teamRunId) return
-    this.teamRunId = randomUUID()
-    this.conversationId = conversationId
-    this.options.store.startRun({
-      id: this.teamRunId,
-      conversationId,
-      task: task.slice(0, MAX_TASK_CHARS),
-      status: 'running',
-      createdAt: Date.now(),
-      endedAt: null
-    })
+  /** 记下这次运行的任务；团队运行记录在第一次派活时创建。 */
+  begin(task: string): void {
+    this.task = task
   }
 
   /** 主管运行结束：中止仍在运行的成员，写回团队运行状态。 */
-  async finish(signal: AbortSignal, conversationId: string | null): Promise<void> {
+  async finish(signal: AbortSignal): Promise<void> {
     if (this.disposed) return
     this.disposed = true
-    this.conversationId = conversationId ?? this.conversationId
 
     // 主管已经作答但成员还在跑：中止它们，不在后台留下无人接收的工作
     for (const worker of this.workers.values()) {
-      if (worker.status === 'running' || worker.status === 'waiting' || worker.status === 'queued') {
-        this.abortWorker(worker, '主管已结束本次运行')
-      }
+      if (isActive(worker.status)) this.abortWorker(worker, '主管已结束本次运行')
     }
     const deadline = Date.now() + SHUTDOWN_GRACE_MS
     while (this.running > 0 && Date.now() < deadline && !signal.aborted) {
@@ -154,12 +128,7 @@ export class TeamOrchestrator {
     }
     this.flushWaiters(true)
     if (this.teamRunId) {
-      this.options.store.endRun(
-        this.teamRunId,
-        signal.aborted ? 'aborted' : 'done',
-        Date.now(),
-        this.conversationId
-      )
+      this.options.store.endRun(this.teamRunId, signal.aborted ? 'aborted' : 'done', Date.now())
     }
   }
 
@@ -167,14 +136,15 @@ export class TeamOrchestrator {
 
   delegate(input: DelegateInput, context: ToolContext): DelegateResult {
     if (this.disposed) throw new ToolError('forbidden', '本次团队运行已结束，不能再派活')
-    if (this.workers.size >= this.options.maxWorkersPerTask) {
-      throw new ToolError('limit_exceeded', `本次任务最多派 ${this.options.maxWorkersPerTask} 个成员`)
+    const maxWorkers = this.options.team.maxWorkersPerTask()
+    if (this.workers.size >= maxWorkers) {
+      throw new ToolError('limit_exceeded', `本次任务最多派 ${maxWorkers} 个成员`)
     }
 
     const model = input.model.trim()
     try {
       // 确认模型名可解析；真正的客户端在成员启动时按模型名取
-      this.options.models.client(model)
+      this.options.team.client(model)
     } catch (error) {
       throw new ToolError('invalid_args', error instanceof Error ? error.message : '模型不可用', false)
     }
@@ -189,6 +159,7 @@ export class TeamOrchestrator {
       throw new ToolError('invalid_args', `未知工具：${unknown.join('、')}；可选：${this.workerToolNames.join('、')}`)
     }
 
+    this.ensureRun(context.conversationId)
     const worker: Worker = {
       id: `w${this.workers.size + 1}-${randomUUID().slice(0, 6)}`,
       role: input.role.trim(),
@@ -307,8 +278,22 @@ export class TeamOrchestrator {
     return count
   }
 
+  private ensureRun(conversationId: string): void {
+    if (this.teamRunId) return
+    this.teamRunId = randomUUID()
+    this.options.store.startRun({
+      id: this.teamRunId,
+      conversationId,
+      task: this.task.slice(0, MAX_TASK_CHARS),
+      status: 'running',
+      createdAt: Date.now(),
+      endedAt: null
+    })
+  }
+
   private pump(signal: AbortSignal | undefined): void {
-    while (this.running < this.options.maxConcurrentWorkers && this.queue.length > 0) {
+    const limit = this.options.team.maxConcurrentWorkers()
+    while (!this.disposed && this.running < limit && this.queue.length > 0) {
       const worker = this.queue.shift()
       if (!worker || worker.status !== 'queued') continue
       this.running += 1
@@ -344,7 +329,7 @@ export class TeamOrchestrator {
       })
       this.setStatus(worker, 'failed')
     } catch (error) {
-      // 主管主动终止或用户停止整棵树：abortWorker / finish 已经记录状态
+      // 被主管终止或用户停止：abortWorker / finish 已记录状态
       if (controller.signal.aborted) return
       this.pushEvent({
         type: 'failed',
@@ -356,6 +341,8 @@ export class TeamOrchestrator {
     } finally {
       parentSignal?.removeEventListener('abort', onParentAbort)
       worker.controller = undefined
+      // 兜底：无论怎么退出，都不让成员停在运行中
+      if (isActive(worker.status)) this.setStatus(worker, 'cancelled')
       this.running -= 1
       this.pump(parentSignal)
       this.flushWaiters(false)
@@ -381,13 +368,13 @@ export class TeamOrchestrator {
       })
     ].join('\n')
     return new Agent({
-      llm: this.options.models.client(worker.model),
+      llm: this.options.team.client(worker.model),
       registry,
       executor: this.options.createExecutor(registry),
       agentId: worker.id,
       system,
       toolLimits: worker.limits,
-      contextTokens: () => this.options.models.contextTokens(worker.model),
+      contextTokens: () => this.options.team.contextTokens(worker.model),
       drainInterjections: () => worker.inbox.splice(0),
       terminalTools: ['report']
     })

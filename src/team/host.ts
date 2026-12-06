@@ -1,0 +1,75 @@
+import type { AgentEvent } from '../agent/events.js'
+import { ToolError } from '../tools/tool_calling/errors.js'
+import { ToolExecutor } from '../tools/tool_calling/executor.js'
+import type { ToolDefinition } from '../tools/tool_calling/types.js'
+import type { WriteLock } from '../tools/tool_calling/write_lock.js'
+import { DEFAULT_TEAM_TOKEN_BUDGET, TeamOrchestrator } from './orchestrator.js'
+import type { TeamStore } from './store.js'
+import { createLeadTools, grantableToolNames } from './tools.js'
+import type { TeamProvider } from './types.js'
+
+export interface TeamHostOptions {
+  store: TeamStore
+  /** 成员可用的工具定义（不含团队工具）。 */
+  workerTools: ToolDefinition[]
+  /** 主管与所有成员共用同一把写锁，写操作全局串行。 */
+  writeLock: WriteLock
+  team: TeamProvider
+  /** 成员的固定系统提示（工作区、权限、可用技能），不含团队规则。 */
+  workerSystem: string
+  totalTokenBudget?: number
+}
+
+export interface TeamRunHandle {
+  /** 主管运行结束后调用：中止仍在运行的成员，并写回团队运行状态。 */
+  finish(signal?: AbortSignal): Promise<void>
+}
+
+/**
+ * 团队能力在会话里的入口：主管工具注册一次，每次主管运行开启一个新的编排器。
+ * 没有派活的运行不产生任何团队记录。
+ */
+export class TeamHost {
+  private current: TeamOrchestrator | null = null
+
+  constructor(private readonly options: TeamHostOptions) {}
+
+  /** 注册到主管工具表的团队工具；没有进行中的运行时给出明确错误。 */
+  leadTools(): ToolDefinition[] {
+    const require = (): TeamOrchestrator => {
+      const team = this.current
+      if (!team) throw new ToolError('forbidden', '当前没有进行中的任务，不能使用团队工具')
+      return team
+    }
+    return createLeadTools({
+      delegate: (input, context) => require().delegate(input, context),
+      waitFor: (timeoutMs, context) => require().waitFor(timeoutMs, context),
+      sendMessage: (to, content) => require().sendMessage(to, content),
+      cancel: (agentId, reason) => require().cancel(agentId, reason)
+    }, grantableToolNames(this.options.workerTools))
+  }
+
+  /** 为一次主管运行开启团队运行；成员事件与主管事件走同一个回调。 */
+  begin(task: string, emit: (event: AgentEvent) => void): TeamRunHandle {
+    if (this.current) throw new Error('已有进行中的团队运行')
+    const team = new TeamOrchestrator({
+      store: this.options.store,
+      workerTools: this.options.workerTools,
+      createExecutor: (registry) => new ToolExecutor(registry, { writeLock: this.options.writeLock }),
+      team: this.options.team,
+      workerSystem: this.options.workerSystem,
+      totalTokenBudget: this.options.totalTokenBudget ?? DEFAULT_TEAM_TOKEN_BUDGET
+    }, emit)
+    team.begin(task)
+    this.current = team
+    return {
+      finish: async (signal) => {
+        try {
+          await team.finish(signal ?? new AbortController().signal)
+        } finally {
+          if (this.current === team) this.current = null
+        }
+      }
+    }
+  }
+}

@@ -18,10 +18,17 @@ export type LeadEvent =
   | { type: 'cancelled'; agentId: string; role: string; reason: string }
   | { type: 'budget'; reason: string }
 
-/** 按模型名取成员客户端；成员直接用模型名指定。 */
-export interface TeamModelResolver {
+/**
+ * 团队运行依赖的外部能力：成员按模型名取客户端，并发上限来自团队设置。
+ * 每次读取都取当前值，设置变更后无需重建编排器。
+ */
+export interface TeamProvider {
+  /** 按模型名取成员客户端；模型名为空或尚未配置模型时抛错。 */
   client(model: string): LlmClient
+  /** 该模型的上下文窗口（token）。 */
   contextTokens(model: string): number
-  /** 已单独配置的成员模型名；空表示任意模型名都可尝试（沿用主管的协议与 Key）。 */
+  /** 已单独配置的成员模型名。 */
   models(): string[]
+  maxConcurrentWorkers(): number
+  maxWorkersPerTask(): number
 }
