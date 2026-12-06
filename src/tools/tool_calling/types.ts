@@ -33,6 +33,8 @@ export interface ToolDefinition {
   effect: ToolEffect
   timeoutMs?: number
   untrustedResult?: boolean
+  /** 相同参数的重复调用是正常流程（如等待事件），不进入重复调用拦截。 */
+  repeatable?: boolean
   handler: (args: unknown, ctx: ToolContext) => Promise<unknown>
 }
 

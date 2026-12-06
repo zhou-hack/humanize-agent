@@ -96,6 +96,11 @@ export class MemoryStore {
     this.db.close()
   }
 
+  /** 底层数据库连接，供同库的其它模块（如团队记录）建表与读写。 */
+  get database(): DatabaseSync {
+    return this.db
+  }
+
   createConversation(createdAt = Date.now(), id: string = randomUUID()): Conversation {
     this.db.prepare(`
       INSERT INTO conversations (id, status, created_at, last_message_at)

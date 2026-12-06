@@ -14,6 +14,8 @@ const PROMPT_FILES = {
   'init/permission-approval-judge': 'init.md#permission-approval-judge',
   'init/memory-core': 'init.md#memory-core',
   'init/memory-recent': 'init.md#memory-recent',
+  'init/team-lead': 'init.md#team-lead',
+  'init/team-worker': 'init.md#team-worker',
   'session/current-time': 'session.md#current-time',
   'session/permission-notice': 'session.md#permission-notice',
   'session/tool-round-limit': 'session.md#tool-round-limit',

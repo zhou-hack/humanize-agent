@@ -220,6 +220,7 @@ export async function runRepl(options: ReplOptions): Promise<void> {
           writeTool(`${event.call.name} 开始`)
           return
         }
+        if (event.type !== 'tool_result') return
         const name = toolNames.get(event.toolUseId) ?? event.toolUseId
         writeTool(`${name} ${event.result.ok ? '成功' : '失败'}`)
       }

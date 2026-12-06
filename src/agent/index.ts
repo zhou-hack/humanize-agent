@@ -1,4 +1,5 @@
 import { performance } from 'node:perf_hooks'
+import type { AgentEvent } from './events.js'
 import type {
   LlmClient,
   LlmEffort,
@@ -50,15 +51,7 @@ export class AgentError extends Error {
   }
 }
 
-export type AgentEvent =
-  | { type: 'text_delta'; agentId: string; text: string }
-  | { type: 'thinking_delta'; agentId: string; text: string }
-  | { type: 'tool_call'; agentId: string; round: number; call: ToolCall }
-  | { type: 'tool_result'; agentId: string; round: number; toolUseId: string; result: ToolResult }
-  /** 一次流式 LLM 调用结束后的生成速度素材：输出 token 数与「首个增量到达 → 调用结束」的毫秒数。 */
-  | { type: 'llm_speed'; agentId: string; outputTokens: number; generationMs: number }
-  | { type: 'context_compacting'; agentId: string; percent: number }
-  | { type: 'context_compacted'; agentId: string; before: number; after: number; window: number }
+export type { AgentEvent, TeamEvent, TeamMessage, WorkerStatus } from './events.js'
 
 /** 轮与轮之间插入模型上下文的消息；只发给模型，不写入会话。 */
 export interface Interjection {
@@ -222,7 +215,10 @@ export class Agent {
 
       let toolRounds = 0
       let failedBatches = 0
-      const budget = new ToolBudget({ ...DEFAULT_TOOL_LIMITS, ...this.options.toolLimits })
+      const budget = new ToolBudget(
+        { ...DEFAULT_TOOL_LIMITS, ...this.options.toolLimits },
+        new Set(this.options.registry.list().filter((tool) => tool.repeatable).map((tool) => tool.name))
+      )
       const terminalTools = new Set(this.options.terminalTools ?? [])
       while (true) {
         throwIfAborted(signal)
@@ -410,11 +406,9 @@ ${renderInterjections(inbox)}`
   private async prepareConversation(conversationId: string): Promise<void> {
     // 成员模式没有会话库：每次运行都从系统提示和本次任务说明开始
     if (!this.options.memory) {
-      if (this.system === undefined) {
-        this.messages = []
-        this.system = this.options.system
-        this.usageAnchor = null
-      }
+      this.messages = []
+      this.system = this.options.system
+      this.usageAnchor = null
       return
     }
     if (this.conversationId === conversationId) return

@@ -36,7 +36,11 @@ export class ToolBudget {
   private executed = 0
   private readonly seen = new Map<string, ToolResult>()
 
-  constructor(readonly limits: ToolLimits = DEFAULT_TOOL_LIMITS) {}
+  constructor(
+    readonly limits: ToolLimits = DEFAULT_TOOL_LIMITS,
+    /** 这些工具名相同参数的重复调用不拦截（仍计入总次数）。 */
+    private readonly repeatable: ReadonlySet<string> = new Set()
+  ) {}
 
   get used(): number {
     return this.executed
@@ -52,7 +56,7 @@ export class ToolBudget {
     let allowed = 0
     return calls.map((call): PlannedCall => {
       const key = callKey(call)
-      const previous = this.seen.get(key)
+      const previous = this.repeatable.has(call.name) ? undefined : this.seen.get(key)
       if (previous) return { call, rejected: duplicateResult(previous) }
       if (batchKeys.has(key)) {
         return { call, rejected: reject('本批中已有完全相同的调用，不重复执行，请使用那一个的结果。', false) }
@@ -78,6 +82,7 @@ export class ToolBudget {
   /** 记录一次已执行的调用；可重试的失败（如超时）不进入重复拦截，允许再试一次。 */
   record(call: ToolCall, result: ToolResult): void {
     this.executed += 1
+    if (this.repeatable.has(call.name)) return
     if (!result.ok && result.error.retryable) return
     this.seen.set(callKey(call), result)
   }
