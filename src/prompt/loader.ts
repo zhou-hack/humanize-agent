@@ -21,6 +21,7 @@ const PROMPT_FILES = {
   'session/tool-budget': 'session.md#tool-budget',
   'session/tool-limit-reached': 'session.md#tool-limit-reached',
   'session/context-summary': 'session.md#context-summary',
+  'session/interjection': 'session.md#interjection',
   'task/summarize': 'task/summarize.md',
   'task/compact': 'task/compact.md',
   'task/command-judge': 'task/command-judge.md'

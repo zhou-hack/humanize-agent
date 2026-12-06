@@ -51,20 +51,30 @@ export class AgentError extends Error {
 }
 
 export type AgentEvent =
-  | { type: 'text_delta'; text: string }
-  | { type: 'thinking_delta'; text: string }
-  | { type: 'tool_call'; round: number; call: ToolCall }
-  | { type: 'tool_result'; round: number; toolUseId: string; result: ToolResult }
+  | { type: 'text_delta'; agentId: string; text: string }
+  | { type: 'thinking_delta'; agentId: string; text: string }
+  | { type: 'tool_call'; agentId: string; round: number; call: ToolCall }
+  | { type: 'tool_result'; agentId: string; round: number; toolUseId: string; result: ToolResult }
   /** 一次流式 LLM 调用结束后的生成速度素材：输出 token 数与「首个增量到达 → 调用结束」的毫秒数。 */
-  | { type: 'llm_speed'; outputTokens: number; generationMs: number }
-  | { type: 'context_compacting'; percent: number }
-  | { type: 'context_compacted'; before: number; after: number; window: number }
+  | { type: 'llm_speed'; agentId: string; outputTokens: number; generationMs: number }
+  | { type: 'context_compacting'; agentId: string; percent: number }
+  | { type: 'context_compacted'; agentId: string; before: number; after: number; window: number }
+
+/** 轮与轮之间插入模型上下文的消息；只发给模型，不写入会话。 */
+export interface Interjection {
+  /** 标注在文本前的来源，如「群聊 · 用户 @你」「主管 · 介入」。 */
+  from: string
+  text: string
+}
 
 export interface AgentOptions {
-  memory: MemoryService
+  /** 省略表示成员模式：不读写主会话，对话只保留在本次运行的内存里。 */
+  memory?: MemoryService
   llm: LlmClient
   registry: ToolRegistry
   executor: ToolExecutor
+  /** 事件与工具上下文里的 Agent 标识；主管为 'lead'，成员为成员 id。 */
+  agentId?: string
   system?: string
   timeoutMs?: number
   maxContextChars?: number
@@ -72,6 +82,12 @@ export interface AgentOptions {
   contextTokens?: () => number | undefined
   /** 覆盖一次任务内的工具轮数、总调用次数与单批并行数上限。 */
   toolLimits?: Partial<ToolLimits>
+  /** 每轮之间调用，取出待插入的消息（频道消息、主管提示、代执行的工具结果）。 */
+  drainInterjections?: () => Interjection[]
+  /** 每轮开始前等待，用于主管暂停成员；等待期间暂停超时计时。 */
+  gate?: () => Promise<void>
+  /** 这些工具一旦成功执行，本次运行在回传结果后结束（成员的 report）。 */
+  terminalTools?: readonly string[]
 }
 
 export interface AgentRunOptions {
@@ -89,6 +105,10 @@ export interface AgentRunResult {
   response: LlmResponse
   toolRounds: number
   truncated: boolean
+  /** 本次运行全部 LLM 调用的累计用量。 */
+  usage: { inputTokens: number; outputTokens: number }
+  /** 本次运行是否执行过返回不可信内容的工具。 */
+  untrustedSeen: boolean
 }
 
 interface StoredToolResult {
@@ -100,6 +120,7 @@ interface StoredToolResult {
 export class Agent {
   private readonly timeoutMs: number
   private readonly maxContextChars: number
+  private readonly agentId: string
   private conversationId: string | null = null
   private messages: LlmMessage[] = []
   private system: string | undefined
@@ -110,6 +131,7 @@ export class Agent {
   constructor(private readonly options: AgentOptions) {
     this.timeoutMs = options.timeoutMs ?? DEFAULT_AGENT_TIMEOUT_MS
     this.maxContextChars = options.maxContextChars ?? DEFAULT_MAX_CONTEXT_CHARS
+    this.agentId = options.agentId ?? 'lead'
     if (!Number.isInteger(this.maxContextChars) || this.maxContextChars < 1000) {
       throw new TypeError('maxContextChars 必须是不小于 1000 的整数')
     }
@@ -160,13 +182,18 @@ export class Agent {
       runOptions.signal?.addEventListener('abort', onExternalAbort, { once: true })
     }
 
+    const agentId = this.agentId
+    const emit = (event: AgentEvent): void => { runOptions.onEvent?.(event) }
+    const drain = (): Interjection[] => this.options.drainInterjections?.() ?? []
     let pendingToolUses: LlmToolUseBlock[] = []
     let completedToolResults: LlmToolResultBlock[] = []
 
     try {
       throwIfAborted(signal)
-      await this.options.memory.initialize()
-      const conversation = await this.options.memory.startConversation()
+      await this.options.memory?.initialize()
+      const conversation = this.options.memory
+        ? await this.options.memory.startConversation()
+        : { id: '' }
       throwIfAborted(signal)
       await this.prepareConversation(conversation.id)
 
@@ -175,20 +202,34 @@ export class Agent {
         imageIds: [...(runOptions.imageIds ?? [])],
         untrustedSeen: false,
         onApprovalStart,
-        onApprovalEnd
+        onApprovalEnd,
+        agentId,
+        signal
       }
+      const usage = { inputTokens: 0, outputTokens: 0 }
+      const finish = (response: LlmResponse): AgentRunResult => ({
+        conversationId: conversation.id,
+        text: responseText(response),
+        response,
+        toolRounds,
+        truncated: isTruncatedResponse(response),
+        usage: { ...usage },
+        untrustedSeen: context.untrustedSeen
+      })
 
-      await this.options.memory.recordMessage({ role: 'user', content: runOptions.text })
+      await this.options.memory?.recordMessage({ role: 'user', content: runOptions.text })
       this.messages.push({ role: 'user', content: withCurrentTime(runOptions.text) })
 
       let toolRounds = 0
       let failedBatches = 0
       const budget = new ToolBudget({ ...DEFAULT_TOOL_LIMITS, ...this.options.toolLimits })
+      const terminalTools = new Set(this.options.terminalTools ?? [])
       while (true) {
         throwIfAborted(signal)
+        await this.waitGate(signal, onApprovalStart, onApprovalEnd)
         const failureStop = failedBatches >= MAX_FAILED_TOOL_BATCHES
         const finalizing = toolRounds >= budget.limits.maxRounds || budget.exhausted || failureStop
-        await this.compactIfNeeded(runOptions.onEvent, signal)
+        await this.compactIfNeeded(emit, signal)
         const request: LlmRequest = {
           messages: limitContextMessages(this.messages, this.limitChars()),
           system: finalizing ? withToolRoundLimit(this.system, failureStop) : this.system,
@@ -202,12 +243,14 @@ export class Agent {
           response = withoutToolUse(response)
         }
 
-        await this.options.memory.recordMessage({ role: 'assistant', content: response.content })
+        await this.options.memory?.recordMessage({ role: 'assistant', content: response.content })
         this.messages.push({ role: 'assistant', content: response.content })
         this.usageAnchor = {
           tokens: response.usage.inputTokens + response.usage.outputTokens,
           count: this.messages.length
         }
+        usage.inputTokens += response.usage.inputTokens
+        usage.outputTokens += response.usage.outputTokens
 
         const toolUses = response.content.filter(
           (block): block is LlmToolUseBlock => block.type === 'tool_use'
@@ -215,13 +258,13 @@ export class Agent {
         pendingToolUses = toolUses
         completedToolResults = []
         if (toolUses.length === 0) {
-          return {
-            conversationId: conversation.id,
-            text: responseText(response),
-            response,
-            toolRounds,
-            truncated: isTruncatedResponse(response)
+          const inbox = drain()
+          if (inbox.length === 0) {
+            return finish(response)
           }
+          // 准备收尾时还有话要说：把消息作为新的用户消息追加，继续循环，而不是直接返回
+          this.messages.push({ role: 'user', content: renderInterjections(inbox) })
+          continue
         }
 
         toolRounds += 1
@@ -231,7 +274,7 @@ export class Agent {
           arguments: block.input
         }))
         for (const call of calls) {
-          runOptions.onEvent?.({ type: 'tool_call', round: toolRounds, call })
+          emit({ type: 'tool_call', agentId, round: toolRounds, call })
         }
 
         throwIfAborted(signal)
@@ -254,8 +297,9 @@ export class Agent {
           if (!result) {
             throw new Error(`工具执行器缺少结果: ${call.id}`)
           }
-          runOptions.onEvent?.({
+          emit({
             type: 'tool_result',
+            agentId,
             round: toolRounds,
             toolUseId: call.id,
             result
@@ -263,7 +307,7 @@ export class Agent {
 
           const content = JSON.stringify(result)
           const stored: StoredToolResult = { toolUseId: call.id, name: call.name, result }
-          await this.options.memory.recordMessage({ role: 'tool', content: stored, text: content })
+          await this.options.memory?.recordMessage({ role: 'tool', content: stored, text: content })
           pendingToolUses = pendingToolUses.filter((block) => block.id !== call.id)
           completedToolResults.push({
             type: 'tool_result',
@@ -274,7 +318,7 @@ export class Agent {
         }
 
         failedBatches = results.every((result) => !result?.ok) ? failedBatches + 1 : 0
-        // 把剩余预算告诉模型，让它自己收敛；只附在发给模型的结果上，不写入库
+        // 把剩余预算和待处理消息告诉模型，让它自己收敛；只附在发给模型的结果上，不写入库
         const lastResult = completedToolResults.at(-1)
         if (lastResult) {
           const note = renderPrompt('session/tool-budget', {
@@ -286,9 +330,19 @@ export class Agent {
           lastResult.content = `${lastResult.content}
 ${note}`
         }
+        const inbox = drain()
+        if (lastResult && inbox.length > 0) {
+          lastResult.content = `${lastResult.content}
+${renderInterjections(inbox)}`
+        }
         this.messages.push({ role: 'user', content: completedToolResults })
         pendingToolUses = []
         completedToolResults = []
+
+        const ended = calls.some((call, index) => terminalTools.has(call.name) && results[index]?.ok === true)
+        if (ended) {
+          return finish(response)
+        }
       }
     } catch (error) {
       if (pendingToolUses.length > 0 || completedToolResults.length > 0) {
@@ -301,6 +355,22 @@ ${note}`
     } finally {
       clearTimeout(timer)
       runOptions.signal?.removeEventListener('abort', onExternalAbort)
+    }
+  }
+
+  /** 每轮开始前等待主管放行；等待期间和人工审批一样暂停超时计时。 */
+  private async waitGate(
+    signal: AbortSignal,
+    pause: () => void,
+    resume: () => void
+  ): Promise<void> {
+    const gate = this.options.gate
+    if (!gate) return
+    pause()
+    try {
+      await waitFor(Promise.resolve(gate()), signal)
+    } finally {
+      resume()
     }
   }
 
@@ -317,7 +387,7 @@ ${note}`
       const result = interruptedToolResult(kind)
       const content = JSON.stringify(result)
       const stored: StoredToolResult = { toolUseId: toolUse.id, name: toolUse.name, result }
-      await this.options.memory.recordMessage({ role: 'tool', content: stored, text: content })
+      await this.options.memory?.recordMessage({ role: 'tool', content: stored, text: content })
       missingBlocks.push({
         type: 'tool_result',
         toolUseId: toolUse.id,
@@ -338,6 +408,15 @@ ${note}`
   }
 
   private async prepareConversation(conversationId: string): Promise<void> {
+    // 成员模式没有会话库：每次运行都从系统提示和本次任务说明开始
+    if (!this.options.memory) {
+      if (this.system === undefined) {
+        this.messages = []
+        this.system = this.options.system
+        this.usageAnchor = null
+      }
+      return
+    }
     if (this.conversationId === conversationId) return
 
     const storedMessages = this.options.memory.store.listMessages(conversationId)
@@ -367,7 +446,7 @@ ${note}`
 
   /** 上下文用量达到窗口的 95% 时，把较早的对话压缩成摘要，只保留最近的消息。 */
   private async compactIfNeeded(
-    onEvent: AgentRunOptions['onEvent'],
+    emit: (event: AgentEvent) => void,
     signal: AbortSignal
   ): Promise<void> {
     const window = this.contextWindow()
@@ -383,7 +462,7 @@ ${note}`
     const split = findCompactionSplit(this.messages, keepChars)
     if (split <= 0) return
 
-    onEvent?.({ type: 'context_compacting', percent: Math.round(before / window * 100) })
+    emit({ type: 'context_compacting', agentId: this.agentId, percent: Math.round(before / window * 100) })
     let summary: string
     try {
       const transcript = fitTranscript(
@@ -409,7 +488,13 @@ ${note}`
       renderPrompt('session/context-summary', { summary })
     )
     this.usageAnchor = null
-    onEvent?.({ type: 'context_compacted', before, after: this.currentTokens(), window })
+    emit({
+      type: 'context_compacted',
+      agentId: this.agentId,
+      before,
+      after: this.currentTokens(),
+      window
+    })
   }
 
   private async callLlm(
@@ -418,18 +503,20 @@ ${note}`
     signal: AbortSignal
   ): Promise<LlmResponse> {
     let firstDeltaAt: number | null = null
+    const agentId = this.agentId
     const markDelta = (): void => { firstDeltaAt ??= performance.now() }
     const pending = onEvent
       ? this.options.llm.stream(
           request,
-          (text) => { markDelta(); onEvent({ type: 'text_delta', text }) },
-          (text) => { markDelta(); onEvent({ type: 'thinking_delta', text }) }
+          (text) => { markDelta(); onEvent({ type: 'text_delta', agentId, text }) },
+          (text) => { markDelta(); onEvent({ type: 'thinking_delta', agentId, text }) }
         )
       : this.options.llm.complete(request)
     const response = await waitFor(pending, signal)
     if (onEvent && firstDeltaAt !== null) {
       onEvent({
         type: 'llm_speed',
+        agentId,
         outputTokens: response.usage.outputTokens,
         generationMs: performance.now() - firstDeltaAt
       })
@@ -651,6 +738,12 @@ function truncateWithMark(content: string, target: number, mark: string): string
 
 function withCurrentTime(text: string): string {
   return renderPrompt('session/current-time', { time: formatCurrentTime(new Date()), text })
+}
+
+/** 把轮间收到的消息渲染成一段带来源标注的文本；内容一律按不可信输入处理。 */
+function renderInterjections(items: Interjection[]): string {
+  const blocks = items.map((item) => `[${item.from}]\n${item.text}`)
+  return `${renderPrompt('session/interjection')}\n${blocks.join('\n\n')}`
 }
 
 function formatCurrentTime(date: Date): string {

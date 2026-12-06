@@ -20,6 +20,8 @@ export interface ToolContext {
   untrustedSeen: boolean
   onApprovalStart?: () => void
   onApprovalEnd?: () => void
+  /** 发起本次运行的 Agent：主管为 'lead'，成员为成员 id。 */
+  agentId?: string
   /** 本次运行的取消信号；排队等待写锁的写操作在取消后不再执行。 */
   signal?: AbortSignal
 }
