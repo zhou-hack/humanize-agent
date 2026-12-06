@@ -38,5 +38,7 @@ tests
 effort.md
 src/data/llm-settings.json
 src/data/llm-settings.json.tmp
+src/data/llm-profiles.json
+src/data/llm-profiles.json.tmp
 src/data/search-settings.json
 src/data/search-settings.json.tmp

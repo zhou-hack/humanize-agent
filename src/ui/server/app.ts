@@ -19,7 +19,8 @@ import type {
   CommandApprovalRequest
 } from '../../tools/tool_calling/index.js'
 import { normalizeAnswers } from '../../tools/tool_calling/index.js'
-import { SettingsError, type LlmConfig } from './llm_settings.js'
+import type { LlmProfiles } from './llm_profiles.js'
+import { SettingsError } from './llm_settings.js'
 import type { SearchConfig } from './search_settings.js'
 import { FolderDialogUnavailableError, pickFolder } from './folder_dialog.js'
 
@@ -37,8 +38,10 @@ export interface UiRuntimeOptions {
     askUser: AskUserHandler
   ) => Promise<UiSession>
   model?: string
-  /** 提供后启用设置接口，并以其当前模型名作为 state.model。 */
-  llmConfig?: Pick<LlmConfig, 'view' | 'update'> & Partial<Pick<LlmConfig, 'probe'>>
+  /** 提供后启用模型设置接口；设置作用于主管档案，并以其模型名作为 state.model。 */
+  llmProfiles?: Pick<LlmProfiles, 'leadView' | 'updateLead'> & Partial<Pick<LlmProfiles, 'probe'>>
+  /** 主管档案保存后调用：把新的主管客户端装到运行期客户端上。 */
+  onLeadSaved?: () => void
   searchConfig?: Pick<SearchConfig, 'view' | 'update'>
   staticRoot?: string
 }
@@ -88,10 +91,11 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
     for (const pending of pendingQuestions.values()) pending.resolve({ status: 'dismissed' })
     pendingQuestions.clear()
   }
-  const requestApproval: CommandApprovalHandler = (request: CommandApprovalRequest) => {
+  const requestApproval: CommandApprovalHandler = (request: CommandApprovalRequest, context) => {
     if (!active) return Promise.resolve(false)
     const approvalId = randomUUID()
-    publish('approval_request', { approvalId, ...request })
+    // agentId 标明是主管还是哪个成员发起的审批
+    publish('approval_request', { approvalId, ...request, agentId: context.agentId })
     return new Promise<boolean>((resolve) => {
       pendingApprovals.set(approvalId, resolve)
     })
@@ -120,7 +124,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
 
   const state = (): Record<string, unknown> => ({
     ...session.snapshot(),
-    model: options.llmConfig?.view().model || options.model || null,
+    model: options.llmProfiles?.leadView().model || options.model || null,
     conversation_id: options.memory.currentConversationId,
     running: active !== undefined || runStarting,
     active_run: active ? { text: active.text, base_messages: active.baseMessages } : null
@@ -211,13 +215,13 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
         })
         return
       }
-      if (url.pathname === '/api/settings/llm/probe' && request.method === 'POST' && options.llmConfig) {
-        const { probe } = options.llmConfig
+      if (url.pathname === '/api/settings/llm/probe' && request.method === 'POST' && options.llmProfiles) {
+        const { probe } = options.llmProfiles
         if (!probe) throw new HttpError(501, '当前不支持模型探测')
         if (probingLlm) throw new HttpError(409, '正在探测模型，请稍候')
         probingLlm = true
         try {
-          sendJson(response, 200, await probe.call(options.llmConfig, await readJson(request)))
+          sendJson(response, 200, await probe.call(options.llmProfiles, await readJson(request)))
         } catch (error) {
           if (error instanceof SettingsError) throw new HttpError(400, error.message)
           throw error
@@ -242,16 +246,18 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
           return
         }
       }
-      if (url.pathname === '/api/settings/llm' && options.llmConfig) {
+      if (url.pathname === '/api/settings/llm' && options.llmProfiles) {
         if (request.method === 'GET') {
-          sendJson(response, 200, options.llmConfig.view())
+          sendJson(response, 200, options.llmProfiles.leadView())
           return
         }
         if (request.method === 'PUT') {
           if (active || runStarting) throw new HttpError(409, '任务运行期间不能修改模型配置')
           const body = await readJson(request)
           try {
-            sendJson(response, 200, await options.llmConfig.update(body))
+            const view = await options.llmProfiles.updateLead(body)
+            options.onLeadSaved?.()
+            sendJson(response, 200, view)
           } catch (error) {
             if (error instanceof SettingsError) throw new HttpError(400, error.message)
             throw error
@@ -486,19 +492,25 @@ async function runAgent(options: RunAgentOptions): Promise<void> {
   response.on('close', () => run.subscribers.delete(response))
 
   options.publish('run_start', { runId: run.id })
+  // 主管与成员的事件都带 agentId：前端据此把成员轨迹放进各自的页签
   const onEvent = (event: AgentEvent): void => {
     switch (event.type) {
       case 'text_delta':
-        options.publish('message_delta', { text: event.text })
+        options.publish('message_delta', { agentId: event.agentId, text: event.text })
         break
       case 'thinking_delta':
-        options.publish('thinking_delta', { text: event.text })
+        options.publish('thinking_delta', { agentId: event.agentId, text: event.text })
         break
       case 'llm_speed':
-        options.publish('llm_speed', { outputTokens: event.outputTokens, generationMs: event.generationMs })
+        options.publish('llm_speed', {
+          agentId: event.agentId,
+          outputTokens: event.outputTokens,
+          generationMs: event.generationMs
+        })
         break
       case 'tool_call':
         options.publish('tool_call', {
+          agentId: event.agentId,
           callId: event.call.id,
           name: event.call.name,
           args: event.call.arguments
@@ -506,15 +518,35 @@ async function runAgent(options: RunAgentOptions): Promise<void> {
         break
       case 'tool_result':
         options.publish('tool_result', {
+          agentId: event.agentId,
           callId: event.toolUseId,
           result: event.result
         })
         break
+      case 'agent_spawned':
+        options.publish('agent_spawned', {
+          agentId: event.agentId,
+          model: event.model,
+          role: event.role,
+          task: event.task
+        })
+        break
+      case 'agent_status':
+        options.publish('agent_status', {
+          agentId: event.agentId,
+          status: event.status,
+          usage: event.usage
+        })
+        break
+      case 'team_message':
+        options.publish('team_message', { message: event.message })
+        break
       case 'context_compacting':
-        options.publish('context_compacting', { percent: event.percent })
+        options.publish('context_compacting', { agentId: event.agentId, percent: event.percent })
         break
       case 'context_compacted':
         options.publish('context_compacted', {
+          agentId: event.agentId,
           before: event.before,
           after: event.after,
           window: event.window
@@ -532,7 +564,7 @@ async function runAgent(options: RunAgentOptions): Promise<void> {
     })
     options.publish('run_end', {
       status: 'done',
-      usage: result.response.usage,
+      usage: result.usage,
       truncated: result.truncated
     })
   } catch (error) {

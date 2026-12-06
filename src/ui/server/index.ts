@@ -5,9 +5,10 @@ import { createCliSession } from '../../cli/session.js'
 import { createLlmSummarizer } from '../../cli/summarize.js'
 import { SwitchableLlmClient } from '../../llm/index.js'
 import { MemoryService } from '../../memory/index.js'
+import type { TeamProvider } from '../../team/types.js'
 import { createLlmCommandJudge } from '../../tools/tool_calling/index.js'
 import { createUiRuntime, type UiRuntime } from './app.js'
-import { LlmConfig } from './llm_settings.js'
+import { LlmProfiles } from './llm_profiles.js'
 import { SearchConfig } from './search_settings.js'
 import { renderPrompt } from '../../prompt/loader.js'
 
@@ -22,10 +23,20 @@ async function main(): Promise<void> {
     if (existsSync(envPath)) loadEnvFile(envPath)
     // 模型可在网页设置中热切换，因此各处共用同一个代理客户端。
     const llm = new SwitchableLlmClient()
-    const llmConfig = new LlmConfig(llm)
-    await llmConfig.initialize(process.env, (message) => printError('警告', new Error(message)))
-    if (!llmConfig.view().configured) {
+    // 旧配置自动成为 lead 档案；成员按模型名取客户端，未单独配置的模型沿用主管的协议与 Key
+    const profiles = new LlmProfiles()
+    await profiles.initialize(process.env, (message) => printError('警告', new Error(message)))
+    const leadClient = profiles.buildLeadClient()
+    if (leadClient) llm.set(leadClient)
+    if (!profiles.leadView().configured) {
       process.stdout.write('尚未配置模型：请在网页左下角设置中填写，或在 .env 中配置。\n')
+    }
+    const team: TeamProvider = {
+      client: (model) => profiles.workerClient(model),
+      contextTokens: (model) => profiles.workerContextTokens(model),
+      models: () => profiles.view().workerModels,
+      maxConcurrentWorkers: () => profiles.view().maxConcurrentWorkers,
+      maxWorkersPerTask: () => profiles.view().maxWorkersPerTask
     }
     const searchConfig = new SearchConfig()
     await searchConfig.initialize(process.env, (message) => printError('警告', new Error(message)))
@@ -37,14 +48,16 @@ async function main(): Promise<void> {
     const commandJudge = createLlmCommandJudge({ llm })
     runtime = await createUiRuntime({
       memory: memoryService,
-      llmConfig,
+      llmProfiles: profiles,
+      onLeadSaved: () => { llm.set(profiles.buildLeadClient()) },
       searchConfig,
       createSession: (requestApproval, askUser) => createCliSession({
         memory: memoryService,
         llm,
         requestApproval,
         askUser,
-        contextTokens: () => llmConfig.contextTokens(),
+        team,
+        contextTokens: () => profiles.contextTokens(),
         getTavilyKey: () => searchConfig.getTavilyKey(),
         getSearchProxy: () => searchConfig.getProxy(),
         commandJudge,
