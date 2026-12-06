@@ -201,7 +201,7 @@ const lockedTools=()=>`<div class='f'><span>永久不授予成员</span><div cla
 
 /* ---------- 编排视图 ---------- */
 function profCard(p){return `<div class='pc ${sel.t=='profile'&&sel.id==p.id?'sel':''} ${p.enabled?'':'off'}' tabindex='0' draggable='true' data-act='pick' data-t='profile' data-id='${p.id}'><div class='av' style='background:${pcol(p)}'>${esc(p.label.slice(0,1))}</div><div class='pm'><b>${esc(p.label)}</b><small>${PROV[p.provider]} · ${esc(p.model)}</small></div><span class='price' title='每百万 token 输入/输出价格（美元）'>$${p.priceIn}/${p.priceOut}</span>${p.id==S.leadProfile?"<span class='badge acc'>主管</span>":''}${p.enabled?'':"<span class='badge'>已停用</span>"}</div>`}
-function workerCard(w){const p=prof(w.profile);return `<div class='wc ${sel.t=='worker'&&sel.id==w.id?'sel':''}' tabindex='0' data-act='pick' data-t='worker' data-id='${w.id}'><div class='av' style='background:${agCol(w.id)}'>${esc(w.role.slice(0,1))}</div><div class='pm'><b>${esc(w.role)}</b><small>${esc(p?p.label:'未选档案')} · ${w.tools.length} 个工具 · ${w.rounds} 轮 / ${w.calls} 次</small></div></div>`}
+function workerCard(w){const p=prof(w.profile);return `<div class='wc ${sel.t=='worker'&&sel.id==w.id?'sel':''}' tabindex='0' data-act='pick' data-t='worker' data-id='${w.id}'><div class='av' style='background:${agCol(w.id)}'>${esc(w.role.slice(0,1))}</div><div class='pm'><b>${esc(w.role)}</b><small>${esc(p?p.model:'未选档案')} · ${w.tools.length} 个工具 · ${w.rounds} 轮 / ${w.calls} 次</small></div></div>`}
 function step(n,title,sub,body,cls=''){return `<div class='step'><div class='dot ${cls}'>${n}</div><div class='sh'><b>${title}</b><span>${sub}</span></div>${body}</div>`}
 function flow(){
  const lead=prof(S.leadProfile);
