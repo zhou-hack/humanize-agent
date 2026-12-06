@@ -37,6 +37,10 @@ export type CliPermission = 'workspace' | 'approval'
 export interface CliSnapshot {
   workspace: WorkspaceSnapshot
   permission: CliPermission
+  /** 是否处于多 Agent 模式；只有进入后主管才有团队工具。 */
+  teamMode: boolean
+  /** 会话是否具备团队能力（提供了按模型名取成员客户端的 team）。 */
+  teamAvailable: boolean
 }
 
 export interface CliSessionOptions {
@@ -59,8 +63,8 @@ export interface CliSessionOptions {
   commandJudge?: CommandJudge
   onBuiltinWarning?: (message: string) => void
   /**
-   * 提供后启用团队模式：主管可以按模型名把任务派给成员。
-   * 不提供时行为与单 Agent 完全一致。
+   * 提供后会话具备团队能力；仍需进入多 Agent 模式（`setTeamMode(true)`），
+   * 主管才会拿到团队工具。不提供时始终是单 Agent。
    */
   team?: TeamProvider
 }
@@ -80,7 +84,8 @@ export async function createCliSession(options: CliSessionOptions): Promise<CliS
     const defaultDirectory = options.defaultDirectory ?? getDefaultWorkspaceDirectory()
     await mkdir(defaultDirectory, { recursive: true })
     const workspace = await createWorkspaceManager({ defaultDirectory })
-    const { agent, team } = await buildAgent(workspace, 'workspace', options, builtin)
+    // 默认单 Agent；多 Agent 模式要显式进入
+    const { agent, team } = await buildAgent(workspace, 'workspace', options, builtin, false)
     return new CliSession(defaultDirectory, workspace, 'workspace', agent, team, options, builtin)
   } catch (error) {
     await builtin.close()
@@ -93,6 +98,7 @@ export class CliSession {
   private closePromise: Promise<void> | undefined
   private pendingPermissionNotice: string | undefined
   private closed = false
+  private teamMode = false
 
   constructor(
     private readonly defaultDirectory: string,
@@ -109,7 +115,12 @@ export class CliSession {
   }
 
   snapshot(): CliSnapshot {
-    return { workspace: this.workspace.getSnapshot(), permission: this.permission }
+    return {
+      workspace: this.workspace.getSnapshot(),
+      permission: this.permission,
+      teamMode: this.teamMode,
+      teamAvailable: Boolean(this.options.team)
+    }
   }
 
   run(options: AgentRunOptions): Promise<AgentRunResult> {
@@ -134,7 +145,7 @@ export class CliSession {
       const target = resolve(this.workspace.getSnapshot().current_directory, directory)
       const candidate = await createWorkspaceManager({ defaultDirectory: this.defaultDirectory })
       await candidate.selectDirectory(target)
-      const { agent, team } = await buildAgent(candidate, this.permission, this.options, this.builtin)
+      const { agent, team } = await buildAgent(candidate, this.permission, this.options, this.builtin, this.teamMode)
       this.workspace = candidate
       this.agent = agent
       this.team = team
@@ -152,7 +163,7 @@ export class CliSession {
       const previous = this.permission
       const candidate = await createWorkspaceManager({ defaultDirectory: this.defaultDirectory })
       await candidate.selectDirectory(this.workspace.getSnapshot().current_directory)
-      const { agent, team } = await buildAgent(candidate, next, this.options, this.builtin)
+      const { agent, team } = await buildAgent(candidate, next, this.options, this.builtin, this.teamMode)
       this.workspace = candidate
       this.permission = next
       this.agent = agent
@@ -160,6 +171,26 @@ export class CliSession {
       if (previous !== next) {
         this.pendingPermissionNotice = renderPrompt('session/permission-notice', { previous, next })
       }
+      return this.snapshot()
+    })
+  }
+
+  /** 进入或退出多 Agent 模式；不带参数时在两者间切换。切换会重建主管的 Agent，对话历史保留。 */
+  setTeamMode(enabled?: boolean): Promise<CliSnapshot> {
+    return this.serialize(async () => {
+      const next = enabled ?? !this.teamMode
+      if (next === this.teamMode) return this.snapshot()
+      if (next && !this.options.team) {
+        throw new Error('当前会话没有可用的成员模型，无法进入多 Agent 模式')
+      }
+
+      const candidate = await createWorkspaceManager({ defaultDirectory: this.defaultDirectory })
+      await candidate.selectDirectory(this.workspace.getSnapshot().current_directory)
+      const { agent, team } = await buildAgent(candidate, this.permission, this.options, this.builtin, next)
+      this.workspace = candidate
+      this.teamMode = next
+      this.agent = agent
+      this.team = team
       return this.snapshot()
     })
   }
@@ -191,7 +222,8 @@ async function buildAgent(
   workspace: WorkspaceManager,
   permission: CliPermission,
   options: CliSessionOptions,
-  builtin: LoadedBuiltin
+  builtin: LoadedBuiltin,
+  teamMode: boolean
 ): Promise<BuiltAgent> {
   const builtinTools = permission === 'workspace'
     ? builtin.tools.filter((tool) => tool.effect === 'read')
@@ -227,8 +259,8 @@ async function buildAgent(
       ? renderPrompt('init/permission-approval-judge')
       : renderPrompt('init/permission-approval')
   const workspaceContext = renderPrompt('init/workspace', { currentDirectory, permissionContext })
-  const teamProvider = options.team
-  // 团队模式下主管要留出轮数派活、等待与核对，预算按主管的 40 轮 / 120 次
+  // 只有进入多 Agent 模式后，主管才有团队工具、团队提示和主管预算
+  const teamProvider = teamMode ? options.team : undefined
   const leadLimits = teamProvider ? LEAD_TOOL_LIMITS : { maxRounds: MAX_TOOL_ROUNDS, maxCalls: MAX_TOOL_CALLS }
   const toolUseGuide = renderPrompt('init/tool-guide', {
     maxToolRounds: leadLimits.maxRounds,

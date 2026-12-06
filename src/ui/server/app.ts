@@ -29,7 +29,7 @@ const MAX_BODY_BYTES = 64 * 1024
 const EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
 
 type UiSession = Pick<CliSession, 'run' | 'snapshot' | 'cd' | 'setPermission' | 'close'>
-  & Partial<Pick<CliSession, 'resetContext'>>
+  & Partial<Pick<CliSession, 'resetContext' | 'setTeamMode'>>
 
 export interface UiRuntimeOptions {
   memory: Pick<MemoryService, 'startNewConversation' | 'store' | 'currentConversationId'>
@@ -328,6 +328,23 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
           ...await session.setPermission(mode),
           running: false
         })
+        return
+      }
+      if (url.pathname === '/api/team-mode' && request.method === 'POST') {
+        if (active || runStarting) throw new HttpError(409, '任务运行期间不能切换多 Agent 模式')
+        if (!session.setTeamMode) throw new HttpError(501, '当前会话不支持多 Agent 模式')
+        const body = await readJson(request)
+        if (typeof body.enabled !== 'boolean') {
+          throw new HttpError(400, 'enabled 必须是布尔值')
+        }
+        try {
+          sendJson(response, 200, {
+            ...await session.setTeamMode(body.enabled),
+            running: false
+          })
+        } catch (error) {
+          throw new HttpError(400, error instanceof Error ? error.message : '无法切换多 Agent 模式')
+        }
         return
       }
       if (url.pathname === '/api/runs/stream' && request.method === 'GET') {
