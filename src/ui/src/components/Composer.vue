@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import RefCard from './RefCard.vue'
 import ToolIcon from './ToolIcon.vue'
+import ModelAvatar from './ModelAvatar.vue'
 import { composeRefText } from '../convRefs'
 import { findMention, mentionItems } from '../mentions'
 import Popover from './Popover.vue'
@@ -24,7 +25,9 @@ const props = defineProps({
   conversations: { type: Array, default: () => [] },
   /** 预留：可被 @ 引用的技能 [{ name, desc }] 与 MCP 服务 [{ id, name?, desc? }] */
   skills: { type: Array, default: () => [] },
-  mcpServers: { type: Array, default: () => [] }
+  mcpServers: { type: Array, default: () => [] },
+  /** 多 Agent 模式下仍在运行的成员角色名；运行中发消息时以 @ 开头的会直接进频道 */
+  members: { type: Array, default: () => [] }
 })
 const emit = defineEmits(['send', 'stop', 'update:mode', 'update:effort', 'select-workspace'])
 
@@ -35,10 +38,13 @@ const picking = ref(false)
 const refs = ref([])
 const mention = ref(null)
 const activeIdx = ref(0)
-const items = computed(() => mention.value ? mentionItems(mention.value.query, props.conversations, { skills: props.skills, mcpServers: props.mcpServers }) : [])
+const items = computed(() => mention.value ? mentionItems(mention.value.query, props.conversations, { skills: props.skills, mcpServers: props.mcpServers, members: props.members }) : [])
 const locked = computed(() => props.running || props.busy)
 const canSend = computed(() => !props.busy && draft.value.trim().length > 0)
 const modeLabel = computed(() => props.mode === 'workspace' ? '工作区' : '审批')
+// 运行中且有成员：@ 开头的消息直接进频道，不排队；挂了引用卡片时整条消息会排在引用行之后，不会进频道
+const toChannel = computed(() => props.running && props.members.length > 0 && !refs.value.length && draft.value.trim().startsWith('@'))
+const sendTitle = computed(() => toChannel.value ? '发到频道' : props.running ? '加入队列' : '发送')
 
 const MODES = [
   { id: 'workspace', label: '工作区', desc: '文件工具与只读命令直接执行；白名单外命令先经自动安全审核' },
@@ -91,6 +97,17 @@ function pickMention(item) {
   const el = input.value
   const cursor = el?.selectionStart ?? draft.value.length
   const { start } = mention.value
+  if (item.kind === 'member') {
+    // 成员不是引用：把 @角色名 留在输入框里，后面接着写内容
+    const text = `@${item.role} `
+    draft.value = draft.value.slice(0, start) + text + draft.value.slice(cursor)
+    mention.value = null
+    nextTick(() => {
+      el?.focus()
+      el?.setSelectionRange(start + text.length, start + text.length)
+    })
+    return
+  }
   draft.value = draft.value.slice(0, start) + draft.value.slice(cursor)
   addRef(item)
   mention.value = null
@@ -173,7 +190,8 @@ defineExpose({
           :aria-selected="i === activeIdx"
           @pointerdown.prevent="pickMention(item)"
           @pointermove="activeIdx = i">
-          <ToolIcon :name="{ conversation: 'get_conversation', skill: 'read_skill', mcp: 'mcp' }[item.kind] ?? item.tool" />
+          <ModelAvatar v-if="item.kind === 'member'" :model="item.model" :name="item.role" :size="20" />
+          <ToolIcon v-else :name="{ conversation: 'get_conversation', skill: 'read_skill', mcp: 'mcp' }[item.kind] ?? item.tool" />
           <span class="mention-t">{{ item.label }}</span>
           <span v-if="item.desc" class="mention-d">{{ item.desc }}</span>
         </button>
@@ -192,7 +210,7 @@ defineExpose({
       ref="input"
       v-model="draft"
       class="box-input"
-      placeholder="描述任务…，输入 @ 引用模块或历史对话"
+      :placeholder="running && members.length ? '描述任务…，运行中输入 @成员名 内容 直接发到频道' : '描述任务…，输入 @ 引用模块或历史对话'"
       rows="2"
       @keydown="onKey"
       @input="syncMention"
@@ -250,15 +268,16 @@ defineExpose({
       </Popover>
 
       <template v-if="running">
-        <!-- 任务运行中仍可输入并发送：消息先排队，当前任务结束后自动发出 -->
+        <!-- 任务运行中仍可输入并发送：消息先排队，当前任务结束后自动发出；@ 开头的直接进频道 -->
         <button
           class="send queue"
           :class="{ ready: canSend }"
-          title="加入队列"
-          aria-label="加入队列"
+          :title="sendTitle"
+          :aria-label="sendTitle"
           :disabled="!canSend"
           @click="submit()">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+          <svg v-if="toChannel" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.7 8.7 0 0 1-4-.9L3 20l1.2-4.2a8.3 8.3 0 0 1-1.1-4.3 8.4 8.4 0 0 1 9-8.4 8.4 8.4 0 0 1 9 8.4Z"/></svg>
+          <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
         </button>
         <button class="send stop" title="中止" aria-label="中止" @click="emit('stop')">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>

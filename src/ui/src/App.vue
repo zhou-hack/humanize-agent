@@ -12,9 +12,10 @@ import { useTheme } from './composables/useTheme'
 import { useToast } from './composables/useToast'
 
 const {
-  msgs, steps, agents, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy,
+  msgs, steps, agents, channel, activeMembers, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy,
   workspace, liveTitle, queue, conversationId, restoreConversation, teamMode, teamAvailable,
-  initialize, setMode, setTeamMode, run, rewind, sendNow, stop, decide, answerQuestion, changeWorkspace, newChatIn
+  initialize, setMode, setTeamMode, run, rewind, sendNow, stop, decide, answerQuestion, changeWorkspace, newChatIn,
+  loadChannel
 } = useAgentRun()
 const history = useHistory()
 const { toggleTheme } = useTheme()
@@ -95,6 +96,8 @@ const composerProps = computed(() => ({
   effort: effort.value,
   modelName: model.value,
   speed: speed.value,
+  // 多 Agent 模式下运行中输入 @成员名 内容 直接进频道
+  members: teamMode.value ? activeMembers.value : [],
   conversations: history.sortedConversations.value.slice(0, 50).map(({ id, title }) => ({ id, title }))
 }))
 
@@ -173,7 +176,11 @@ function onShortcut(event) {
 }
 
 watch(running, (value, previous) => {
-  if (previous && !value) void history.load()
+  // 任务结束后取回完整的频道消息（含私聊），刷新后也能回看
+  if (previous && !value) {
+    void history.load()
+    void loadChannel()
+  }
 })
 watch(hasLive, (value) => {
   if (!value) traceOpen.value = false
@@ -332,7 +339,7 @@ async function handleRemove(conversation) {
       @history-retry="history.loadMessages(false)" />
 
     <aside class="trace">
-      <TraceDrawer :steps="steps" :agents="agents" :lead-model="model" :status="status" :tokens="tokens" @close="traceOpen = false" />
+      <TraceDrawer :steps="steps" :agents="agents" :channel="channel" :lead-model="model" :status="status" :tokens="tokens" @close="traceOpen = false" />
     </aside>
 
     <SearchModal

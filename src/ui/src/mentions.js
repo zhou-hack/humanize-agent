@@ -16,9 +16,16 @@ export function findMention(text, cursor) {
 /**
  * 技能与 MCP 是预留入口：传入 skills=[{ name, desc }]、mcpServers=[{ id, name?, desc? }] 即可出现在菜单里，
  * 选中后分别提示 Agent 读取该技能 / 优先使用该 MCP 服务的工具。目前后端还没有把清单提供给界面，默认为空。
+ * members 是多 Agent 模式下仍在运行的成员 [{ role, model }]；选中后把 @角色名 留在输入框里。
  */
-export function mentionItems(query, conversations, { skills = [], mcpServers = [] } = {}, limit = 8) {
+export function mentionItems(query, conversations, { skills = [], mcpServers = [], members = [] } = {}, limit = 8) {
   const q = query.trim().toLowerCase()
+  const memberItems = members
+    .filter((member) => !q || member.role.toLowerCase().includes(q))
+    .map((member) => ({
+      key: `member:${member.role}`, section: '成员', kind: 'member',
+      role: member.role, model: member.model, label: member.role, desc: '直接发给这个成员'
+    }))
   const modules = MENTION_MODULES
     .filter((m) => !q || m.label.toLowerCase().includes(q) || m.tool.includes(q))
     .map((m) => ({ key: `tool:${m.tool}`, section: '模块', kind: 'tool', tool: m.tool, label: m.label, desc: m.desc }))
@@ -35,5 +42,5 @@ export function mentionItems(query, conversations, { skills = [], mcpServers = [
       key: `conversation:${c.id}`, section: '历史对话', kind: 'conversation',
       id: c.id, title: c.title || '未命名对话', label: c.title || '未命名对话', desc: ''
     }))
-  return [...modules, ...skillItems, ...mcpItems, ...history]
+  return [...memberItems, ...modules, ...skillItems, ...mcpItems, ...history]
 }

@@ -10,7 +10,9 @@ const props = defineProps({
   /** 团队成员：[{ id, role, model, task, status, usage, timeline }] */
   agents: { type: Array, default: () => [] },
   /** 主管的模型名，用于页签上的头像 */
-  leadModel: { type: String, default: '' }
+  leadModel: { type: String, default: '' },
+  /** 频道消息（含私聊）：[{ id, from, to, kind, content, tainted, createdAt, private? }] */
+  channel: { type: Array, default: () => [] }
 })
 const emit = defineEmits(['close'])
 
@@ -18,6 +20,7 @@ const STATUS = {
   queued: '排队中', running: '运行中', waiting: '等主管回复',
   done: '已交付', blocked: '卡住', cancelled: '已终止', failed: '失败'
 }
+const KIND = { task: '任务', report: '交付', ask: '求助', chat: '', system: '系统' }
 
 const active = ref('lead')
 const tabs = computed(() => [
@@ -27,9 +30,16 @@ const tabs = computed(() => [
     label: agent.role,
     model: agent.model,
     count: agent.timeline.filter((entry) => entry.kind === 'step').length
-  }))
+  })),
+  ...(props.channel.length ? [{ id: 'channel', label: '频道', model: '', count: props.channel.length }] : [])
 ])
 const member = computed(() => props.agents.find((agent) => agent.id === active.value) ?? null)
+const roleOf = (id) => {
+  if (id === 'user') return '你'
+  if (id === 'lead') return '主管'
+  return props.agents.find((agent) => agent.id === id)?.role ?? id
+}
+const toLabel = (to) => (to === 'all' ? '所有人' : to.map(roleOf).join('、'))
 // 选中的成员不在了（任务重开、成员被清空）时回退到主管
 watch(tabs, (list) => {
   if (!list.some((tab) => tab.id === active.value)) active.value = 'lead'
@@ -53,12 +63,31 @@ watch(tabs, (list) => {
         role="tab"
         :aria-selected="tab.id === active"
         @click="active = tab.id">
-        <ModelAvatar :model="tab.model" :name="tab.label" :size="18" />
+        <ModelAvatar v-if="tab.id !== 'channel'" :model="tab.model" :name="tab.label" :size="18" />
         {{ tab.label }}<i>{{ tab.count }}</i>
       </button>
     </div>
 
-    <template v-if="member">
+    <template v-if="active === 'channel'">
+      <div class="stat">
+        <span>消息 <b>{{ channel.length }}</b></span>
+        <span>私聊 <b>{{ channel.filter((m) => m.private).length }}</b></span>
+      </div>
+      <div class="trace-body">
+        <article v-for="m in channel" :key="m.id" class="cmsg" :class="`cmsg-${m.from}`">
+          <header>
+            <b>{{ roleOf(m.from) }}</b>
+            <span class="to">→ {{ toLabel(m.to) }}</span>
+            <span v-if="m.private" class="lock" title="私聊：只有接收方、主管和你能看到">私聊</span>
+            <span v-if="KIND[m.kind]" class="kind">{{ KIND[m.kind] }}</span>
+            <span v-if="m.tainted" class="tn" title="发送方接触过不可信内容">不可信</span>
+          </header>
+          <div class="body">{{ m.content }}</div>
+        </article>
+      </div>
+    </template>
+
+    <template v-else-if="member">
       <div class="twho">
         <ModelAvatar :model="member.model" :name="member.role" :size="24" />
         <b>{{ member.role }}</b>

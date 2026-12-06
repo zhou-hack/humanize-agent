@@ -1,5 +1,5 @@
 import { computed, ref, watch } from 'vue'
-import { attachAgentRun, getHistoryMessages, getState, postJson, streamAgentRun } from '../api'
+import { attachAgentRun, getHistoryMessages, getJson, getState, postJson, streamAgentRun } from '../api'
 import { toViewMessages } from './useHistory'
 
 let seq = 0
@@ -36,6 +36,8 @@ export function useAgentRun() {
   // 多 Agent 模式：默认关闭，从侧栏进入后主管才有团队工具
   const teamMode = ref(false)
   const teamAvailable = ref(false)
+  // 频道消息（含私聊），供轨迹抽屉的「频道」页签展示
+  const channel = ref([])
   const workspace = ref('')
   const defaultWorkspace = ref('')
   // 服务端当前进行中对话的 id，写入 URL 供刷新后恢复
@@ -275,6 +277,7 @@ export function useAgentRun() {
 
       case 'team_message': {
         const message = ev.message
+        if (!channel.value.some((item) => item.id === message.id)) channel.value.push(message)
         // 派活和主管私聊不进主对话；交付和求助让用户看一眼
         if (message.kind !== 'report' && message.kind !== 'ask') break
         const role = agentById(message.from)?.role ?? message.from
@@ -370,12 +373,48 @@ export function useAgentRun() {
     const trimmed = text?.trim()
     if (!trimmed || newChatBusy.value) return
     if (running.value) {
+      // 多 Agent 模式下运行中发消息：直接进频道（@ 成员即投递给它，不 @ 发给所有人），不等任务结束。
+      // 没有成员在跑时照旧排队
+      if (teamMode.value && activeMembers.value.length > 0 && trimmed.startsWith('@')) {
+        void postToChannel(trimmed)
+        return
+      }
       queue.value.push({ id: uid(), text: trimmed })
       return
     }
     paused.value = false
     void launch(trimmed)
   }
+
+  /** 把消息发到频道；失败时退回排队，任务结束后照常发给主管，不丢字。 */
+  async function postToChannel(content) {
+    try {
+      const { roles } = await postJson('/api/team/messages', { content })
+      msgs.value.push({ id: uid(), kind: 'system', text: `已发到频道 → ${roles.join('、')}` })
+      await loadChannel()
+    } catch (error) {
+      msgs.value.push({ id: uid(), kind: 'system', text: `未发到频道（${error.message}），已加入队列` })
+      if (running.value) queue.value.push({ id: uid(), text: content })
+      else void launch(content)
+    }
+  }
+
+  /** 读取频道的完整消息列表（刷新后恢复、任务结束后回看）。 */
+  async function loadChannel() {
+    try {
+      const data = await getJson('/api/team/channel')
+      channel.value = data.messages ?? []
+    } catch {
+      // 取不到时保留已有消息
+    }
+  }
+
+  /** 仍在运行或排队的成员，供输入框的 @ 候选：[{ role, model }] */
+  const activeMembers = computed(() =>
+    agents.value
+      .filter((agent) => !['done', 'blocked', 'cancelled', 'failed'].includes(agent.status))
+      .map((agent) => ({ role: agent.role, model: agent.model }))
+  )
 
   // 发出一条消息：直接开始新任务；有排队消息时等它结束后再依次发出。
   // 上一条任务的流刚结束时，服务端可能还在归档落库，这时发下一条会被 409 拒绝，稍候重试
@@ -402,6 +441,7 @@ export function useAgentRun() {
     if (running.value) return
     steps.value = []
     agents.value = []
+    if (!resuming) channel.value = []
     streamingEl = null
     thinkingEl = null
     running.value = true
@@ -598,6 +638,7 @@ export function useAgentRun() {
     msgs.value = []
     steps.value = []
     agents.value = []
+    channel.value = []
     queue.value = []
     paused.value = false
     interruptItem = undefined
@@ -611,10 +652,11 @@ export function useAgentRun() {
   }
 
   return {
-    msgs, steps, agents, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy, workspace,
+    msgs, steps, agents, channel, activeMembers, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy, workspace,
     defaultWorkspace, liveTitle, queue, teamMode, teamAvailable,
     conversationId, restoreConversation,
-    initialize, setMode, setTeamMode, run, rewind, sendNow, stop, decide, answerQuestion, changeWorkspace, newChat, newChatIn
+    initialize, setMode, setTeamMode, run, rewind, sendNow, stop, decide, answerQuestion, changeWorkspace, newChat, newChatIn,
+    loadChannel
   }
 }
 

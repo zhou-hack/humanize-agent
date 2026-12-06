@@ -362,6 +362,14 @@ pre{margin:0}
 .tmeta .task{font-size:13px;line-height:1.55;color:var(--text);white-space:pre-wrap;word-break:break-word}
 .tentry{margin-bottom:8px}
 .ttext{margin-bottom:8px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-size:13px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
+/* 频道消息 */
+.cmsg{margin-bottom:8px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-size:13px}
+.cmsg-user{border-color:var(--accent);background:var(--accent-soft)}
+.cmsg header{display:flex;align-items:center;gap:6px;margin-bottom:3px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+.cmsg header b{font-size:13px;font-weight:500;color:var(--text)}
+.cmsg .body{line-height:1.6;white-space:pre-wrap;word-break:break-word}
+.cmsg .lock,.cmsg .kind,.cmsg .tn{font-size:11px;line-height:16px;padding:0 6px;border-radius:99px;background:var(--hover);color:var(--muted)}
+.cmsg .tn{background:transparent;border:1px solid var(--err);color:var(--err)}
 .tstep{margin-bottom:8px;border:1px solid var(--line);border-radius:10px;background:var(--card);overflow:hidden}
 .tstep.pulse{border-color:var(--warn);animation:attention 2.6s ease-in-out infinite}
 @keyframes attention{0%,100%{box-shadow:0 0 0 0 transparent}50%{box-shadow:0 0 0 3px color-mix(in srgb,var(--warn) 18%,transparent)}}

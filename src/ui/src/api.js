@@ -30,6 +30,11 @@ export async function getHistoryMessages(id, offset = 0) {
   return expectJson(response)
 }
 
+export async function getJson(path) {
+  const response = await fetch(path)
+  return expectJson(response)
+}
+
 export async function postJson(path, body = {}) {
   const response = await fetch(path, {
     method: 'POST',
