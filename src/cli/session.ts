@@ -227,8 +227,9 @@ async function buildAgent(
       ? renderPrompt('init/permission-approval-judge')
       : renderPrompt('init/permission-approval')
   const workspaceContext = renderPrompt('init/workspace', { currentDirectory, permissionContext })
+  const teamProvider = options.team
   // 团队模式下主管要留出轮数派活、等待与核对，预算按主管的 40 轮 / 120 次
-  const leadLimits = options.team ? LEAD_TOOL_LIMITS : { maxRounds: MAX_TOOL_ROUNDS, maxCalls: MAX_TOOL_CALLS }
+  const leadLimits = teamProvider ? LEAD_TOOL_LIMITS : { maxRounds: MAX_TOOL_ROUNDS, maxCalls: MAX_TOOL_CALLS }
   const toolUseGuide = renderPrompt('init/tool-guide', {
     maxToolRounds: leadLimits.maxRounds,
     maxToolCalls: leadLimits.maxCalls,
@@ -238,22 +239,23 @@ async function buildAgent(
     options.askUser ? 'init/requirement-breakdown-ask' : 'init/requirement-breakdown'
   )
   const answerGuide = renderPrompt('init/answer-guide')
-  const teamGuide = options.team
-    ? renderPrompt('init/team-lead', { models: options.team.models().join('、') || '（无）' })
-    : ''
   const system = [
-    options.system, builtin.system, toolUseGuide, answerGuide, requirementGuide, teamGuide, workspaceContext
+    options.system, builtin.system, toolUseGuide, answerGuide, requirementGuide, workspaceContext
   ]
     .filter((part): part is string => Boolean(part?.trim()))
     .join('\n')
+  // 成员模型列表每次运行现取：设置里新增或删除档案后，下一次任务就能用上
+  const teamGuide = teamProvider
+    ? (): string => renderPrompt('init/team-lead', { models: teamProvider.models().join('、') || '（无）' })
+    : undefined
 
   let team: TeamHost | undefined
-  if (options.team) {
+  if (teamProvider) {
     team = new TeamHost({
       store: new TeamStore(options.memory.store),
       workerTools: baseTools,
       writeLock,
-      team: options.team,
+      team: teamProvider,
       workerSystem: [builtin.system, workspaceContext]
         .filter((part): part is string => Boolean(part?.trim()))
         .join('\n')
@@ -267,7 +269,8 @@ async function buildAgent(
     registry,
     executor: new ToolExecutor(registry, { writeLock }),
     agentId: 'lead',
-    ...(options.team ? { toolLimits: LEAD_TOOL_LIMITS } : {}),
+    ...(teamProvider ? { toolLimits: LEAD_TOOL_LIMITS } : {}),
+    ...(teamGuide ? { dynamicSystem: teamGuide } : {}),
     ...(options.contextTokens ? { contextTokens: options.contextTokens } : {}),
     system
   })

@@ -69,6 +69,8 @@ export interface AgentOptions {
   /** 事件与工具上下文里的 Agent 标识；主管为 'lead'，成员为成员 id。 */
   agentId?: string
   system?: string
+  /** 每次运行时追加到系统提示末尾的动态部分（不进会话库），如当前可用的成员模型。 */
+  dynamicSystem?: () => string
   timeoutMs?: number
   maxContextChars?: number
   /** 返回模型上下文窗口（token）；用量达 95% 时自动压缩较早的对话。每次运行前读取，可随设置热更新。 */
@@ -228,7 +230,7 @@ export class Agent {
         await this.compactIfNeeded(emit, signal)
         const request: LlmRequest = {
           messages: limitContextMessages(this.messages, this.limitChars()),
-          system: finalizing ? withToolRoundLimit(this.system, failureStop) : this.system,
+          system: finalizing ? withToolRoundLimit(this.systemForRun(), failureStop) : this.systemForRun(),
           tools: finalizing ? undefined : this.options.registry.list(),
           ...(runOptions.effort !== undefined ? { effort: runOptions.effort } : {}),
           signal
@@ -435,7 +437,14 @@ ${renderInterjections(inbox)}`
   private currentTokens(): number {
     const anchor = this.usageAnchor
     if (anchor) return anchor.tokens + estimateTokens(this.messages.slice(anchor.count))
-    return estimateTokens(this.messages) + Math.ceil((this.system?.length ?? 0) / CHARS_PER_TOKEN)
+    return estimateTokens(this.messages) + Math.ceil((this.systemForRun()?.length ?? 0) / CHARS_PER_TOKEN)
+  }
+
+  /** 本次运行的系统提示：固定部分加上每次运行现取的动态部分。 */
+  private systemForRun(): string | undefined {
+    const dynamic = this.options.dynamicSystem?.().trim()
+    if (!dynamic) return this.system
+    return this.system ? `${this.system}\n${dynamic}` : dynamic
   }
 
   /** 上下文用量达到窗口的 95% 时，把较早的对话压缩成摘要，只保留最近的消息。 */

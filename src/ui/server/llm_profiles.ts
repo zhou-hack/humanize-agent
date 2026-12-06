@@ -1,6 +1,6 @@
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
-import { createAnthropicClient, createOpenAIClient } from '../../llm/index.js'
+import { createAnthropicClient, createOpenAIClient, withModel } from '../../llm/index.js'
 import type { LlmClient } from '../../llm/index.js'
 import { probeClient, type ProbeResult } from './llm_probe.js'
 import {
@@ -405,6 +405,7 @@ export class LlmProfiles {
    * 两者都没有则保持未配置，让用户在界面里填写。
    */
   async initialize(env: NodeJS.ProcessEnv, onWarning?: (message: string) => void): Promise<void> {
+    this.clients.clear()
     const stored = await this.readFile(onWarning)
     if (stored) {
       this.settings = stored
@@ -439,7 +440,7 @@ export class LlmProfiles {
     return toView(this.leadSettings(), this.source)
   }
 
-  /** 主管客户端；主管档案变更后调用方用 setLeadClient 换掉。 */
+  /** 主管客户端；主管档案变更后调用方需要重新设置到运行期客户端上。 */
   buildLeadClient(): LlmClient | null {
     const profile = this.lead()
     return profile ? buildProfileClient(profile) : null
@@ -452,30 +453,34 @@ export class LlmProfiles {
 
   /**
    * 按模型名取成员客户端。
-   * 先找非主管档案里同名的模型；找不到则沿用主管档案的协议与 Key，只替换模型名。
-   * 客户端按「档案 id + 模型名」缓存，档案或模型名变更后自动重建。
+   * 先找非主管档案里同名的模型；找不到则沿用主管的客户端，只替换模型名。
+   * 客户端按档案 id（未单独配置的按模型名）缓存，保存设置后全部重建。
    */
   workerClient(model: string): LlmClient {
     const name = model.trim()
     if (!name) throw new SettingsError('成员必须指定模型名')
     const settings = this.settings
-    const lead = this.lead()
-    if (!settings || !lead) throw new SettingsError('尚未配置模型，请先在设置中填写')
+    if (!settings || !this.lead()) throw new SettingsError('尚未配置模型，请先在设置中填写')
 
     const profile = settings.profiles.find((item) => item.id !== settings.leadProfile && item.model === name)
-    const target = profile
-      ?? { ...lead, id: `${lead.id}:${name}`, model: name, maxTokens: DEFAULT_MAX_TOKENS }
-    const key = `${target.id}\u0000${target.provider}\u0000${target.model}\u0000${target.baseUrl}\u0000${target.apiKey}\u0000${target.apiMode}\u0000${target.maxTokens}`
+    const key = profile ? `profile:${profile.id}` : `model:${name}`
     const cached = this.clients.get(key)
     if (cached) return cached
 
-    const client = buildProfileClient(target)
+    const client = profile
+      ? buildProfileClient(profile)
+      : withModel(this.leadClient(), name)
     this.clients.set(key, client)
-    // 同一档案的旧模型客户端不再使用
-    const prefix = `${target.id}\u0000`
-    for (const existing of [...this.clients.keys()]) {
-      if (existing.startsWith(prefix) && existing !== key) this.clients.delete(existing)
-    }
+    return client
+  }
+
+  private leadClient(): LlmClient {
+    const cached = this.clients.get('lead')
+    if (cached) return cached
+    const profile = this.lead()
+    if (!profile) throw new SettingsError('尚未配置模型，请先在设置中填写')
+    const client = buildProfileClient(profile)
+    this.clients.set('lead', client)
     return client
   }
 
@@ -538,6 +543,8 @@ export class LlmProfiles {
     await this.writeFile(next)
     this.settings = next
     this.source = 'file'
+    // 协议、Key 或模型名可能变了：已缓存的客户端全部作废
+    this.clients.clear()
   }
 
   private async readFile(onWarning?: (message: string) => void): Promise<TeamSettings | null> {
