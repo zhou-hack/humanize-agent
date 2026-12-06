@@ -29,6 +29,17 @@ export type LeadEvent =
   | { type: 'failed'; agentId: string; role: string; error: string }
   | { type: 'cancelled'; agentId: string; role: string; reason: string }
   | { type: 'budget'; reason: string }
+  /** 系统规则判定成员疑似卡住：附信号原因和压缩后的最近轨迹。 */
+  | {
+      type: 'stall_alert'
+      agentId: string
+      role: string
+      reasons: string[]
+      transcript: string
+      /** 这个成员已经被介入过几次、还能用 hint / tool 介入几次。 */
+      interventions: number
+      maxInterventions: number
+    }
 
 /**
  * 团队运行依赖的外部能力：成员按模型名取客户端，并发上限来自团队设置。
@@ -43,4 +54,8 @@ export interface TeamProvider {
   models(): string[]
   maxConcurrentWorkers(): number
   maxWorkersPerTask(): number
+  /** 主管档案的模型名：takeover 时用它接手成员剩余的工作。 */
+  leadModel(): string
+  /** 主管档案的客户端。 */
+  leadClient(): LlmClient
 }

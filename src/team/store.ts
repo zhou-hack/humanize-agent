@@ -86,13 +86,17 @@ export class TeamStore {
 
   updateAgent(
     id: string,
-    patch: Partial<Pick<TeamAgentRecord, 'status' | 'tainted' | 'inputTokens' | 'outputTokens' | 'endedAt'>>
+    patch: Partial<Pick<TeamAgentRecord, 'status' | 'model' | 'tainted' | 'inputTokens' | 'outputTokens' | 'endedAt'>>
   ): void {
     const sets: string[] = []
     const values: Array<string | number | null> = []
     if (patch.status !== undefined) {
       sets.push('status = ?')
       values.push(patch.status)
+    }
+    if (patch.model !== undefined) {
+      sets.push('model = ?')
+      values.push(patch.model)
     }
     if (patch.tainted !== undefined) {
       sets.push('tainted = ?')

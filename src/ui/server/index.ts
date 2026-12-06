@@ -36,7 +36,9 @@ async function main(): Promise<void> {
       contextTokens: (model) => profiles.workerContextTokens(model),
       models: () => profiles.view().workerModels,
       maxConcurrentWorkers: () => profiles.view().maxConcurrentWorkers,
-      maxWorkersPerTask: () => profiles.view().maxWorkersPerTask
+      maxWorkersPerTask: () => profiles.view().maxWorkersPerTask,
+      leadModel: () => profiles.leadView().model,
+      leadClient: () => profiles.buildLeadClient() ?? llm
     }
     const searchConfig = new SearchConfig()
     await searchConfig.initialize(process.env, (message) => printError('警告', new Error(message)))

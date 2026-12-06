@@ -77,7 +77,9 @@ export class TeamHost {
       delegate: (input, context) => require().delegate(input, context),
       waitFor: (timeoutMs, context) => require().waitFor(timeoutMs, context),
       sendMessage: (to, content) => require().sendMessage(to, content),
-      cancel: (agentId, reason) => require().cancel(agentId, reason)
+      cancel: (agentId, reason) => require().cancel(agentId, reason),
+      inspect: (agentId, steps, context) => require().inspect(agentId, steps, context),
+      intervene: (input, context) => require().intervene(input, context)
     }, grantableToolNames(this.options.workerTools))
   }
 

@@ -18,6 +18,8 @@ export interface DelegateInput {
   tools: string[]
   max_rounds?: number
   max_calls?: number
+  /** 预估耗时（毫秒）；成员运行超过它会触发卡住告警。 */
+  estimate_ms?: number
 }
 
 export interface DelegateResult {
@@ -41,6 +43,67 @@ export interface LeadToolHandlers {
   waitFor(timeoutMs: number, context: ToolContext): Promise<WaitResult>
   sendMessage(to: string, content: string): { delivered: true; replied_to_ask: boolean }
   cancel(agentId: string, reason: string): void
+  inspect(agentId: string, steps: number, context: ToolContext): AgentInspection
+  intervene(input: InterveneInput, context: ToolContext): Promise<InterveneResult>
+}
+
+/** inspect_agent 的结果：成员的最近轨迹。 */
+export interface AgentInspection {
+  agent_id: string
+  role: string
+  model: string
+  status: WorkerStatus
+  /** 第几轮、是否交付、已经用了多少轮和多少次工具调用。 */
+  round: number
+  tool_calls: number
+  interventions: number
+  /** 用 renderTranscript 压缩后的最近轨迹（思考摘要、工具调用、结果）。 */
+  transcript: string
+  note?: string
+}
+
+export type InterveneMode =
+  | 'hint'
+  | 'tool'
+  | 'pause'
+  | 'resume'
+  | 'takeover'
+  | 'escalate'
+  | 'replace'
+
+/** intervene 的参数：字段名与工具的 JSON 参数一致。 */
+export interface InterveneInput {
+  agent_id: string
+  mode: InterveneMode
+  /** hint：给成员的分析和指示。 */
+  instruction?: string
+  /** tool：代成员执行的一次工具调用。 */
+  tool?: string
+  arguments?: Record<string, unknown>
+  /** escalate：换成的模型名；缺省时换成主管的模型。 */
+  model?: string
+  /** replace：新成员的模型名、角色、任务说明、交付物和工具。 */
+  replacement?: {
+    model: string
+    role?: string
+    instructions?: string
+    deliverable?: string
+    tools?: string[]
+  }
+  reason?: string
+}
+
+export interface InterveneResult {
+  agent_id: string
+  mode: InterveneMode
+  /** 实际发生了什么，供主管确认。 */
+  outcome: string
+  /** takeover / escalate / replace 后的成员 id 和模型。 */
+  model?: string
+  new_agent_id?: string
+  /** 这个成员已被介入几次、还能用 hint / tool 介入几次。 */
+  interventions: number
+  remaining: number
 }
 
 /** 成员永远拿不到的工具名；编排器按它拒绝主管的授权请求。 */
@@ -80,7 +143,8 @@ export function createLeadTools(handlers: LeadToolHandlers, workerToolNames: str
         '创建一个成员并分派任务，立即返回成员 id，不阻塞。',
         '要并行派多个成员，就在同一轮里发多个 delegate_task。',
         'model 填模型名；tools 只能从这些工具名里选：' + workerToolNames.join('、') + '。',
-        'instructions 写清做什么、涉及哪些文件或范围、完成标准、不能做什么。'
+        'instructions 写清做什么、涉及哪些文件或范围、完成标准、不能做什么。',
+        'estimate_ms 可填预估耗时，成员运行超过它会收到卡住告警（stall_alert）。'
       ].join('\n'),
       parameters: {
         type: 'object',
@@ -91,7 +155,8 @@ export function createLeadTools(handlers: LeadToolHandlers, workerToolNames: str
           deliverable: { type: 'string', minLength: 1, maxLength: 2000 },
           tools: { type: 'array', minItems: 1, maxItems: 64, items: { type: 'string' } },
           max_rounds: { type: 'integer', minimum: 1, maximum: 40 },
-          max_calls: { type: 'integer', minimum: 1, maximum: 120 }
+          max_calls: { type: 'integer', minimum: 1, maximum: 120 },
+          estimate_ms: { type: 'integer', minimum: 10000, maximum: 3600000 }
         },
         required: ['model', 'role', 'instructions', 'deliverable', 'tools'],
         additionalProperties: false
@@ -158,6 +223,70 @@ export function createLeadTools(handlers: LeadToolHandlers, workerToolNames: str
         handlers.cancel(agentId, reason)
         return { cancelled: agentId }
       }
+    },
+    {
+      name: 'inspect_agent',
+      description: '读取一个成员最近 N 步执行轨迹（它的输出、工具调用与结果），用于判断它卡在哪里、是否需要介入。',
+      parameters: {
+        type: 'object',
+        properties: {
+          agent_id: { type: 'string', minLength: 1, maxLength: 40 },
+          steps: { type: 'integer', minimum: 1, maximum: 20 }
+        },
+        required: ['agent_id'],
+        additionalProperties: false
+      },
+      effect: 'read',
+      // 每次读取的轨迹都不同，相同参数重复调用是正常流程
+      repeatable: true,
+      handler: async (args, context) => {
+        const { agent_id: agentId, steps } = args as { agent_id: string; steps?: number }
+        return handlers.inspect(agentId, steps ?? 6, context)
+      }
+    },
+    {
+      name: 'intervene',
+      description: [
+        '介入一个卡住或跑偏的成员。',
+        'hint：把你的分析和指示插入成员上下文，成员在下一轮看到；',
+        'tool：代成员执行一次工具调用（tool 与 arguments），在成员的权限和工具集下执行，调用与结果插入成员上下文，不计入成员的预算；',
+        'pause / resume：在成员下一轮开始前暂停或恢复它；',
+        'takeover：你自己接手这个成员剩余的工作；',
+        'escalate：换成另一个模型继续（model 指定模型名，缺省换成你的模型）；',
+        'replace：终止它并用 replacement 新派一个成员从头做。',
+        'hint 和 tool 每个成员最多 3 次；超出后只能用 takeover、escalate、replace 或 cancel_agent。'
+      ].join('\n'),
+      parameters: {
+        type: 'object',
+        properties: {
+          agent_id: { type: 'string', minLength: 1, maxLength: 40 },
+          mode: { type: 'string', enum: ['hint', 'tool', 'pause', 'resume', 'takeover', 'escalate', 'replace'] },
+          instruction: { type: 'string', minLength: 1, maxLength: 10000 },
+          tool: { type: 'string', minLength: 1, maxLength: 100 },
+          arguments: { type: 'object' },
+          model: { type: 'string', minLength: 1, maxLength: 200 },
+          replacement: {
+            type: 'object',
+            properties: {
+              model: { type: 'string', minLength: 1, maxLength: 200 },
+              role: { type: 'string', minLength: 1, maxLength: 60 },
+              instructions: { type: 'string', minLength: 1, maxLength: 20000 },
+              deliverable: { type: 'string', minLength: 1, maxLength: 2000 },
+              tools: { type: 'array', minItems: 1, maxItems: 64, items: { type: 'string' } }
+            },
+            required: ['model'],
+            additionalProperties: false
+          },
+          reason: { type: 'string', maxLength: 500 }
+        },
+        required: ['agent_id', 'mode'],
+        additionalProperties: false
+      },
+      effect: 'read',
+      // 每次介入的对象和内容都不同，相同参数重复调用是正常流程
+      repeatable: true,
+      timeoutMs: ASK_LEAD_TIMEOUT_MS + GRACE_MS,
+      handler: async (args, context) => handlers.intervene(args as InterveneInput, context)
     }
   ]
 }

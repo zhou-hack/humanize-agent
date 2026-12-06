@@ -42,7 +42,11 @@ async function main(): Promise<void> {
       contextTokens: () => undefined,
       models: () => [],
       maxConcurrentWorkers: () => 3,
-      maxWorkersPerTask: () => 6
+      maxWorkersPerTask: () => 6,
+      leadModel: () => process.env.LLM_PROVIDER === 'openai'
+        ? process.env.OPENAI_MODEL ?? ''
+        : process.env.ANTHROPIC_MODEL ?? '',
+      leadClient: () => llm
     }
     await runRepl({
       createSession: (requestApproval, askUser) => createCliSession({
