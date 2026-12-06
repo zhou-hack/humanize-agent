@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang='zh-CN' data-theme='light'>
+<head>
+<meta charset='utf-8'>
+<meta name='viewport' content='width=device-width,initial-scale=1'>
+<title>多 Agent 编排原型</title>
+<style>
+:root{--bg:#faf9f5;--side:#f3f1ea;--card:#fff;--line:#e8e6dc;--line2:#cfccbf;--text:#141413;--muted:#66655f;--accent:#d97757;--accent-fill:#b5532f;--accent-ink:#9a4524;--accent-soft:#f8e6dd;--hover:#ebe8de;--code:#f0eee6;--ok:#2f7a4f;--ok-soft:#e3f1e8;--err:#b02f20;--warn:#8a5a0f;--serif:Newsreader,'Noto Serif SC','Songti SC',serif}
+:root[data-theme=dark]{--bg:#1a1918;--side:#151413;--card:#262624;--line:#3a3935;--line2:#55534d;--text:#f0eee6;--muted:#9c9a92;--accent-ink:#e8906f;--accent-soft:#3a2a22;--hover:#2a2927;--code:#2b2a27;--ok:#6fcf97;--ok-soft:#1f3a2b;--err:#e57366;--warn:#e0b04f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,'Noto Sans SC',system-ui,sans-serif}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.grow{flex:1}
+.top{display:flex;align-items:center;gap:14px;padding:0 24px;height:56px;border-bottom:1px solid var(--line)}
+h1{font:500 22px var(--serif);margin:0}
+h2{font:500 20px var(--serif);margin:0 0 4px}
+.sub,.hint{font-size:12.5px;color:var(--muted)}
+.hint{margin:0 0 16px}
+.tabs{display:flex;gap:4px;margin-left:12px}
+.tabs button,.ghost{padding:5px 12px;border-radius:8px;font-size:13px;color:var(--muted)}
+.tabs button.on,.tabs button:hover,.ghost:hover{background:var(--hover);color:var(--text)}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 400px;height:calc(100vh - 56px)}
+.left,.right,.chatcol{overflow:auto}
+.left{padding:28px 32px 60px}
+.right{border-left:1px solid var(--line);background:var(--side);padding:20px}
+.flow{position:relative;padding-left:48px;max-width:980px}
+.flow::before{content:'';position:absolute;left:15px;top:14px;bottom:30px;width:1px;background:var(--line2)}
+.step{position:relative;margin-bottom:24px}
+.dot{position:absolute;left:-48px;top:0;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--hover);font-weight:600;font-size:13px;border:2px solid var(--bg)}
+.dot.ok{background:var(--ok);color:#fff}
+.dot.hollow{background:var(--bg);border-color:var(--line2)}
+.sh{display:flex;align-items:baseline;gap:10px;margin:3px 0 10px;flex-wrap:wrap}
+.sh b{font-size:15px}
+.sh span{font-size:12.5px;color:var(--muted)}
+.tier{border:1px solid var(--line);border-radius:16px;background:var(--card);padding:14px 16px;transition:border-color .15s,background-color .15s}
+.tier.live{border-color:var(--ok)}
+.tier.over{border-color:var(--accent);background:var(--accent-soft)}
+.th2{display:flex;align-items:center;gap:10px;margin-bottom:12px;font-size:13px}
+.th2 .stt{margin-left:auto;font-size:12.5px;color:var(--muted)}
+.tier.live .stt{color:var(--ok)}
+.n{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--hover);font-size:12px;font-weight:600}
+.tier.live .n{background:var(--ok);color:#fff}
+.cards{display:flex;flex-wrap:wrap;gap:10px;min-height:56px}
+.pc,.wc{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);min-width:240px;cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.pc{cursor:grab}
+.pc.sel,.wc.sel{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.pc.off{opacity:.6}
+.pm{display:flex;flex-direction:column;min-width:0;flex:1}
+.pm b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pm small{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.av{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;color:#fff;font-weight:600;font-size:13px;flex:none}
+.av.sm{width:28px;height:28px;font-size:12px}
+.price{font:11.5px ui-monospace,Menlo,Consolas,monospace;color:var(--ok)}
+.badge{font-size:11px;padding:1px 8px;border-radius:99px;background:var(--hover);color:var(--muted)}
+.badge.acc{background:var(--accent-soft);color:var(--accent-ink)}
+.add{display:flex;align-items:center;justify-content:center;min-width:140px;padding:10px 14px;border:1px dashed var(--line2);border-radius:12px;color:var(--muted);font-size:13px}
+.add:hover{background:var(--hover);color:var(--text)}
+.mini{display:flex;align-items:center;gap:12px;padding:12px 16px;border:1px solid var(--line);border-radius:14px;background:var(--card);cursor:pointer;font-size:13px;margin-bottom:10px;transition:border-color .15s,box-shadow .15s}
+.mini.sel{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.mini small{color:var(--muted);font-size:12.5px}
+.mini b{white-space:nowrap}
+.f{display:flex;flex-direction:column;gap:5px;margin-bottom:14px}
+.f>span{font-size:12px;color:var(--muted)}
+.tx{width:100%;padding:8px 10px;border:1px solid var(--line2);border-radius:8px;background:var(--card);color:var(--text);font:inherit}
+textarea.tx{resize:vertical;min-height:62px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.seg{display:flex;gap:4px;padding:3px;background:var(--hover);border-radius:10px}
+.seg button{flex:1;padding:5px 8px;border-radius:7px;font-size:13px;color:var(--muted)}
+.seg button.on{background:var(--card);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.15)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.pchip{padding:3px 10px;border:1px solid var(--line2);border-radius:99px;font-size:12.5px;color:var(--muted)}
+.pchip.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-ink)}
+.pchip.lock{opacity:.55;cursor:not-allowed;border-style:dashed}
+.rg{display:flex;align-items:center;gap:10px}
+.rg input{flex:1;accent-color:var(--accent-fill)}
+.rg output{min-width:52px;text-align:right;font:12.5px ui-monospace,Menlo,Consolas,monospace}
+.sw{display:flex;align-items:center;gap:10px;margin-bottom:12px;cursor:pointer;font-size:13.5px}
+.sw input{accent-color:var(--accent-fill);width:16px;height:16px}
+.sw small{color:var(--muted);display:block;font-size:12px}
+.btn{padding:7px 14px;border:1px solid var(--line2);border-radius:9px;font-size:13px;background:var(--card)}
+.btn:hover{background:var(--hover)}
+.btn.pri{background:var(--accent-fill);border-color:var(--accent-fill);color:#fff}
+.btn.danger{color:var(--err);border-color:var(--err);background:transparent}
+.acts{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap}
+.note{padding:10px 12px;border-radius:10px;background:var(--code);font-size:12.5px;color:var(--muted);margin-bottom:14px}
+.chatcol{display:flex;flex-direction:column;overflow:hidden}
+.feed{flex:1;overflow:auto;padding:24px 32px;display:flex;flex-direction:column;gap:14px}
+.none{padding:40px;text-align:center;color:var(--muted)}
+.msg{display:flex;gap:10px;max-width:760px}
+.bub{background:var(--card);border:1px solid var(--line);border-radius:4px 14px 14px 14px;padding:8px 12px;font-size:14px;min-width:0}
+.msg.hint .bub{border-color:var(--accent);background:var(--accent-soft)}
+.msg.report .bub{border-color:var(--ok)}
+.msg.task .bub{border-style:dashed}
+.mh{display:flex;gap:8px;align-items:baseline;font-size:12px;color:var(--muted);margin-bottom:2px;flex-wrap:wrap}
+.mh b{color:var(--text);font-size:13px}
+.lock,.tn{font-size:11px;padding:0 7px;border-radius:99px;background:var(--hover)}
+.tn{color:var(--err);border:1px solid var(--err);background:transparent}
+.sysrow{align-self:center;font-size:12.5px;color:var(--muted);padding:3px 12px;border-radius:99px;background:var(--hover)}
+.sysrow.warn{background:transparent;border:1px solid var(--warn);color:var(--warn)}
+.cbar{border-top:1px solid var(--line);padding:12px 32px 16px}
+.crow{display:flex;gap:8px;margin-top:8px}
+.mem{padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--card);margin-bottom:10px}
+.mem .l1{display:flex;align-items:center;gap:8px}
+.st{margin-left:auto;font-size:12px;padding:1px 9px;border-radius:99px;background:var(--hover);color:var(--muted)}
+.st.running{background:var(--ok-soft);color:var(--ok)}
+.st.blocked{background:transparent;border:1px solid var(--warn);color:var(--warn)}
+.st.done{background:var(--ok);color:#fff}
+.mem small{display:block;color:var(--muted);font-size:12px;margin-top:4px}
+pre.code{margin:0;padding:16px;background:var(--code);border-radius:12px;font:12.5px/1.6 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-all}
+.exp{padding:28px 32px;max-width:900px}
+.modal{position:fixed;inset:0;background:rgba(20,20,19,.28);display:grid;place-items:center;z-index:50;animation:rise-in .22s}
+.dlg{width:min(600px,92vw);max-height:88vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:0 16px 40px rgba(0,0,0,.12);padding:24px 28px}
+.dlg-head{display:flex;align-items:center;margin-bottom:12px}
+.dlg-head h2{flex:1}
+.dlg-head .ib{width:28px;height:28px;border-radius:7px;display:grid;place-items:center;color:var(--muted)}
+.dlg-head .ib:hover{background:var(--hover);color:var(--text)}
+.dlg-note{font-size:12.5px;color:var(--muted);margin-bottom:16px}
+.plist{display:flex;flex-direction:column;gap:12px}
+.pitem{padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--bg);display:flex;gap:12px}
+.pav{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;color:#fff;font-weight:600;font-size:14px;flex:none}
+.phead{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.phead b{font-size:14px}
+.psub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pform{display:flex;flex-direction:column;gap:8px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+.pform .row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pform input{padding:7px 9px;border:1px solid var(--line2);border-radius:8px;background:var(--card);color:var(--text);font:12px inherit}
+.pform input:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+.pacts{display:flex;gap:6px;margin-top:8px}
+.pacts button{padding:5px 12px;border:1px solid var(--line2);border-radius:8px;background:var(--card);font-size:12px}
+.pacts button:hover{background:var(--hover)}
+.pacts button.pri{background:var(--accent-fill);border-color:var(--accent-fill);color:#fff}
+.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);padding:9px 16px;border-radius:10px;background:var(--text);color:var(--bg);font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s}
+.toast.on{opacity:1}
+@keyframes rise-in{from{opacity:0;transform:translateY(8px)}}
+@media(max-width:860px){.wrap{grid-template-columns:1fr;height:auto}.right{border-left:0;border-top:1px solid var(--line)}.flow{padding-left:44px}.dlg{width:92vw;padding:20px 22px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class='top'>
+<h1>多 Agent 编排</h1><span class='sub'>原型 · 数据均为模拟，对应 docs/multi-agent.md</span>
+<nav class='tabs' id='tabs'></nav><span class='grow'></span>
+<button class='ghost' data-act='theme'>切换深浅色</button><button class='ghost' data-act='reset'>重置</button>
+</header>
+<main id='main'></main>
+<div id='modal'></div>
+<div class='toast' id='toast'></div>
+<script>
+const TOOLS=[['read_file','读文件'],['write_file','写文件'],['edit_file','编辑文件'],['run_command','命令'],['web_search','网页搜索'],['web_fetch','读网页'],['memory_read','只读记忆'],['skill','Skill'],['mcp','MCP']];
+const LOCKED=[['memory_write','核心记忆写入'],['ask_user','ask_user']];
+const PROV={anthropic:'Anthropic',openai:'OpenAI'};
+const COLORS=['#b5532f','#2f7a4f','#3b6fb6','#8b5cf6','#8a5a0f','#b02f20'];
+const LANES=[['cheap','首选','优先级 0','廉价档，默认派活'],['standard','备用 1','升级 → 标准档','待命，成员卡住时 escalate'],['strong','备用 2','升级 → 强档','待命，标准档仍卡住时启用']];
+const KIND={task:'任务',report:'交付',hint:'介入',chat:'',injected_tool:'代执行'};
+const STL={idle:'空闲',running:'运行中',waiting:'等待',paused:'已暂停',done:'已交付',blocked:'卡住'};
+const TABS=[['orch','编排'],['chat','群聊模拟'],['export','导出配置']];
+const init=()=>({
+ profiles:[
+ {id:'lead',label:'主管 Opus',provider:'anthropic',model:'claude-opus-4',baseUrl:'',apiMode:'',maxTokens:64000,contextTokens:200000,tier:'strong',priceIn:15,priceOut:75,enabled:true,notes:'规划、拆分、审查、复杂推理'},
+ {id:'sonnet',label:'Sonnet',provider:'anthropic',model:'claude-sonnet-4',baseUrl:'',apiMode:'',maxTokens:32000,contextTokens:200000,tier:'standard',priceIn:3,priceOut:15,enabled:true,notes:'通用编码，改动较大的实现'},
+ {id:'fast',label:'Haiku',provider:'anthropic',model:'claude-haiku-4',baseUrl:'',apiMode:'',maxTokens:16000,contextTokens:200000,tier:'cheap',priceIn:1,priceOut:5,enabled:true,notes:'检索、整理、批量小改'},
+ {id:'gpt-review',label:'GPT 审查',provider:'openai',model:'gpt-5',baseUrl:'',apiMode:'responses',maxTokens:32000,contextTokens:400000,tier:'standard',priceIn:1.25,priceOut:10,enabled:true,notes:'异构审查，找逻辑漏洞'},
+ {id:'mini',label:'GPT mini',provider:'openai',model:'gpt-5-mini',baseUrl:'',apiMode:'chat',maxTokens:16000,contextTokens:200000,tier:'cheap',priceIn:0.25,priceOut:2,enabled:false,notes:'备用的廉价档'}
+ ],
+ leadProfile:'lead',
+ leadBudget:{rounds:40,calls:120},
+ workers:[
+ {id:'w1',role:'前端实现',profile:'sonnet',tools:['read_file','write_file','edit_file','run_command'],rounds:8,calls:20,task:'实现设置面板的档案列表组件',deliverable:'diff 与自测说明'},
+ {id:'w2',role:'资料检索',profile:'fast',tools:['read_file','web_search','web_fetch','memory_read'],rounds:6,calls:15,task:'整理各厂商 API 的价格与限额',deliverable:'对照表'},
+ {id:'w3',role:'后端迁移',profile:'sonnet',tools:['read_file','write_file','edit_file','run_command'],rounds:8,calls:20,task:'把 llm-settings.json 迁移为多档案结构',deliverable:'迁移代码与测试'}
+ ],
+ team:{maxConcurrentWorkers:3,maxWorkersPerTask:6,totalTokensK:2000,wallMinutes:30},
+ stall:{repeat:2,failBatches:2,noProgress:3,budgetPct:70,debounce:2,maxInterventions:3},
+ review:{enabled:true,profile:'gpt-review',heterogeneous:true,onlyWrites:true},
+ mem:{inject:false}
+});
+let S=init(),sel={t:'lead',id:''},tab='orch',dragId=null,chat=[],timers=[],stat={},modal=null;
+const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/'/g,'&#39;');
+const $=id=>document.getElementById(id);
+const prof=id=>S.profiles.find(p=>p.id==id);
+const pname=id=>prof(id)?.label||id;
+const wk=id=>S.workers.find(w=>w.id==id);
+const who=id=>id=='user'?'你':id=='lead'?'主管':(wk(id)?.role||id);
+const agCol=id=>id=='user'?'#66655f':id=='lead'?'#b5532f':COLORS[(S.workers.findIndex(w=>w.id==id)+1)%COLORS.length];
+const pcol=p=>COLORS[S.profiles.indexOf(p)%COLORS.length];
+function obj(o,i){return o=='profile'?prof(i):o=='worker'?wk(i):o=='lead'?S.leadBudget:o=='team'?S.team:o=='stall'?S.stall:o=='review'?S.review:o=='mem'?S.mem:S}
+function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),2200)}
+
+/* ---------- 表单构件 ---------- */
+const at=(o,i,k)=>`data-o='${o}' data-i='${esc(i)}' data-k='${k}'`;
+const head=(t,s)=>`<h2>${t}</h2><p class='hint'>${s}</p>`;
+const inp=(o,i,k,l,ty='text',ph='')=>`<label class='f'><span>${l}</span><input class='tx' type='${ty}' ${ty=='number'?"data-n='1' step='any'":''} value='${esc(obj(o,i)[k])}' placeholder='${esc(ph)}' ${at(o,i,k)}></label>`;
+const ta=(o,i,k,l)=>`<label class='f'><span>${l}</span><textarea class='tx' ${at(o,i,k)}>${esc(obj(o,i)[k])}</textarea></label>`;
+const selF=(o,i,k,l,opts)=>`<label class='f'><span>${l}</span><select class='tx' ${at(o,i,k)}>${opts.map(([v,t])=>`<option value='${esc(v)}' ${obj(o,i)[k]==v?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`;
+const seg=(o,i,k,l,opts)=>`<div class='f'><span>${l}</span><div class='seg'>${opts.map(([v,t])=>`<button type='button' class='${obj(o,i)[k]==v?'on':''}' data-act='set' ${at(o,i,k)} data-v='${esc(v)}'>${t}</button>`).join('')}</div></div>`;
+const rng=(o,i,k,l,min,max,u='',step=1)=>`<div class='f'><span>${l}</span><div class='rg'><input type='range' min='${min}' max='${max}' step='${step}' value='${obj(o,i)[k]}' data-n='1' data-u='${u}' ${at(o,i,k)}><output>${obj(o,i)[k]}${u}</output></div></div>`;
+const chk=(o,i,k,l,h='')=>`<label class='sw'><input type='checkbox' ${obj(o,i)[k]?'checked':''} ${at(o,i,k)}><span>${l}${h?`<small>${h}</small>`:''}</span></label>`;
+const profOpts=()=>S.profiles.filter(p=>p.enabled).map(p=>[p.id,`${p.label}（${p.model}）`]);
+const lockedTools=()=>`<div class='f'><span>永久不授予成员</span><div class='chips'>${LOCKED.map(([k,t])=>`<span class='pchip lock' title='仅主管可用'>${t}</span>`).join('')}</div></div>`;
+
+/* ---------- 编排视图 ---------- */
+function profCard(p){return `<div class='pc ${sel.t=='profile'&&sel.id==p.id?'sel':''} ${p.enabled?'':'off'}' tabindex='0' draggable='true' data-act='pick' data-t='profile' data-id='${p.id}'><div class='av' style='background:${pcol(p)}'>${esc(p.label.slice(0,1))}</div><div class='pm'><b>${esc(p.label)}</b><small>${PROV[p.provider]} · ${esc(p.model)}</small></div><span class='price' title='每百万 token 输入/输出价格（美元）'>$${p.priceIn}/${p.priceOut}</span>${p.id==S.leadProfile?"<span class='badge acc'>主管</span>":''}${p.enabled?'':"<span class='badge'>已停用</span>"}</div>`}
+function workerCard(w){const p=prof(w.profile);return `<div class='wc ${sel.t=='worker'&&sel.id==w.id?'sel':''}' tabindex='0' data-act='pick' data-t='worker' data-id='${w.id}'><div class='av' style='background:${agCol(w.id)}'>${esc(w.role.slice(0,1))}</div><div class='pm'><b>${esc(w.role)}</b><small>${esc(p?p.label:'未选档案')} · ${w.tools.length} 个工具 · ${w.rounds} 轮 / ${w.calls} 次</small></div></div>`}
+function step(n,title,sub,body,cls=''){return `<div class='step'><div class='dot ${cls}'>${n}</div><div class='sh'><b>${title}</b><span>${sub}</span></div>${body}</div>`}
+function flow(){
+ const lead=prof(S.leadProfile);
+ const lanes=LANES.map(([k,t,pr,st],i)=>{const ps=S.profiles.filter(p=>p.tier==k);const live=i==0&&ps.some(p=>p.enabled);return `<div class='tier ${live?'live':''}' data-lane='${k}'><div class='th2'><span class='n'>${i+1}</span><b>${t}</b><span class='sub'>${pr}</span><span class='stt'>${live?'● 正在承接派活':st}</span></div><div class='cards'>${ps.map(profCard).join('')||"<span class='sub'>拖到这里</span>"}</div></div>`}).join("<div style='height:12px'></div>");
+ return `<div style='margin-bottom:16px'><button class='btn' data-act='models'>⚙ 模型设置</button></div><div class='flow' id='flowin'>`
+ +step(1,'请求进入','用户在主对话区提需求；不 @ 则由主管回复',`<div class='mini'><span>👤</span><small>用户（老板）可旁观群聊，随时 @ 任何成员插话、叫停、改需求</small></div>`,'ok')
+ +step(2,'主管 Lead','强模型，唯一可写核心记忆、唯一可用 ask_user',`<div class='tier live'><div class='cards'><div class='wc ${sel.t=='lead'?'sel':''}' tabindex='0' data-act='pick' data-t='lead'><div class='av' style='background:#b5532f'>主</div><div class='pm'><b>${esc(lead?lead.label:'未选择')}</b><small>${lead?esc(lead.model):''} · ${S.leadBudget.rounds} 轮 / ${S.leadBudget.calls} 次</small></div></div></div></div>`,'ok')
+ +step(3,'成员 Worker',`并发上限 ${S.team.maxConcurrentWorkers} · 单任务最多 ${S.team.maxWorkersPerTask} 个`,`<div class='cards'>${S.workers.map(workerCard).join('')}<button class='add' data-act='addWorker'>＋ 添加成员</button></div>`)
+ +step(4,'档案分层','拖动卡片改变档位；卡住时按 首选 → 备用 逐级升级',lanes+`<div style='margin-top:12px'><button class='add' data-act='addProfile'>＋ 新增模型档案</button></div>`)
+ +step(5,'监督与审查','系统规则判定卡住，触发后才交给主管',`<div class='mini ${sel.t=='stall'?'sel':''}' tabindex='0' data-act='pick' data-t='stall'><b>卡住检测</b><small>重复 ≥${S.stall.repeat} · 连败 ${S.stall.failBatches} 批 · 无进展 ${S.stall.noProgress} 轮 · 预算 ${S.stall.budgetPct}% · 最多介入 ${S.stall.maxInterventions} 次</small></div><div class='mini ${sel.t=='review'?'sel':''}' tabindex='0' data-act='pick' data-t='review'><b>交叉审查</b><small>${S.review.enabled?`${esc(pname(S.review.profile))} 只读审查${S.review.heterogeneous?'，优先异构厂商':''}`:'已关闭'}</small></div>`)
+ +step(6,'团队预算',`总 ${S.team.totalTokensK}K token · ${S.team.wallMinutes} 分钟，超出后通知主管收尾`,`<div class='mini ${sel.t=='team'?'sel':''}' tabindex='0' data-act='pick' data-t='team'><b>团队设置</b><small>并发、总预算、成员是否可读记忆索引（${S.mem.inject?'注入':'默认不注入'}）</small></div>`,'hollow')
+ +`</div>`}
+function inspector(){
+ const t=sel.t,id=sel.id;
+ if(t=='lead')return head('主管 Lead','对用户负责；拆分任务、挑人挑模型、审查产出')+selF('root','','leadProfile','主管档案',profOpts())+rng('lead','','rounds','工具循环轮数',5,100)+rng('lead','','calls','工具调用次数',10,300)+lockedTools().replace('永久不授予成员','主管专属')+`<div class='note'>主管在 wait_for 期间暂停超时计时；主管的 untrustedSeen 在收到 tainted 内容后置为 true。</div>`;
+ if(t=='worker'){const w=wk(id);if(!w)return '';return head(esc(w.role),'成员只获得主管授予的工具子集，权限不高于会话')+inp('worker',id,'role','角色')+selF('worker',id,'profile','模型档案',profOpts())+ta('worker',id,'task','任务说明（instructions）')+ta('worker',id,'deliverable','交付物（deliverable）')+`<div class='f'><span>工具子集</span><div class='chips'>${TOOLS.map(([k,l])=>`<button type='button' class='pchip ${w.tools.includes(k)?'on':''}' data-act='tool' data-i='${id}' data-v='${k}'>${l}</button>`).join('')}</div></div>`+lockedTools()+rng('worker',id,'rounds','最多轮数',1,40)+rng('worker',id,'calls','最多调用次数',5,120)+`<div class='acts'><button class='btn danger' data-act='delWorker' data-i='${id}'>移除成员</button></div>`}
+ if(t=='profile'){const p=prof(id);if(!p)return '';return head(esc(p.label),'ModelProfile · API Key 不会写入导出')+inp('profile',id,'label','显示名')+seg('profile',id,'provider','协议',[['anthropic','Anthropic'],['openai','OpenAI']])+inp('profile',id,'model','模型名')+inp('profile',id,'baseUrl','Base URL','text','默认官方地址')+`<label class='f'><span>API Key</span><input class='tx' type='password' placeholder='仅显示末 4 位，原型中不保存' autocomplete='new-password'></label>`+(p.provider=='openai'?seg('profile',id,'apiMode','接口模式',[['responses','Responses'],['chat','Chat Completions']]):'')+`<div class='row2'>${inp('profile',id,'maxTokens','最大输出 token','number')}${inp('profile',id,'contextTokens','上下文长度','number')}</div>`+seg('profile',id,'tier','档位',[['cheap','廉价'],['standard','标准'],['strong','强']])+`<div class='row2'>${inp('profile',id,'priceIn','输入价 $/M','number')}${inp('profile',id,'priceOut','输出价 $/M','number')}</div>`+ta('profile',id,'notes','擅长什么（给主管派活参考）')+chk('profile',id,'enabled','启用')+`<div class='acts'><button class='btn' data-act='setLead' data-i='${id}'>设为主管</button><button class='btn' data-act='testConn' data-i='${id}'>测试连接</button><button class='btn danger' data-act='delProfile' data-i='${id}'>删除</button></div>`}
+ if(t=='stall')return head('卡住检测','低成本信号，触发后才把轨迹交给主管')+rng('stall','','repeat','重复调用 ≥ 次',1,5)+rng('stall','','failBatches','连续失败批数',1,3)+rng('stall','','noProgress','无进展轮数（只读无写入）',2,8)+rng('stall','','budgetPct','预算消耗告警',40,95,'%')+rng('stall','','debounce','同一成员告警间隔（轮）',1,5)+rng('stall','','maxInterventions','单成员最多介入次数',1,6)+`<div class='note'>超出介入次数后，主管只能 takeover / escalate / replace 或终止。</div>`;
+ if(t=='review')return head('交叉审查','只读审查员，审查只证明质量，不清除污染标记')+chk('review','','enabled','启用交叉审查')+selF('review','','profile','审查员档案',profOpts())+chk('review','','heterogeneous','优先异构厂商','不同模型的错误更不容易重叠')+chk('review','','onlyWrites','仅写入类任务审查');
+ return head('团队设置','TeamSettings 与全局预算')+rng('team','','maxConcurrentWorkers','最大并发成员',1,8)+rng('team','','maxWorkersPerTask','单任务最多成员',1,12)+rng('team','','totalTokensK','团队总 token 预算','200','10000','K',100)+rng('team','','wallMinutes','团队墙钟时间',5,120,' 分钟')+chk('mem','','inject','成员可读主会话近期记忆索引','默认不注入，按需由主管在任务说明中提供')+`<div class='note'>用户点击「停止」会中止整棵树，主管的 AbortSignal 是所有成员信号的父级。</div>`;
+}
+
+/* ---------- 群聊视图 ---------- */
+function script(){
+ const ws=S.workers.slice(0,3),a=ws[0],b=ws[1]||ws[0];
+ if(!a)return [{from:'user',to:'all',kind:'chat',text:'（还没有成员，先在编排里添加）'}];
+ const ev=[{from:'user',to:'all',kind:'chat',text:'给设置面板加多档案列表，并补上迁移与测试。'},
+ {kind:'system',text:`主管（${pname(S.leadProfile)}）拆分为 ${ws.length} 个任务并行派活`,st:{lead:'waiting'}}];
+ ws.forEach(w=>ev.push({from:'lead',to:[w.id],kind:'task',text:`@${w.role} ${w.task}；交付：${w.deliverable}`,st:{[w.id]:'running'}}));
+ ev.push({from:a.id,to:'all',kind:'chat',text:'开始读取相关文件，稍后汇报。'});
+ if(b!=a){ev.push({from:b.id,to:['lead'],kind:'chat',private:true,text:'旧字段 apiMode 迁移后要保留吗？'},{from:'lead',to:[b.id],kind:'chat',private:true,text:'保留，默认 responses。'})}
+ ev.push({kind:'stall',text:`${a.role} 触发卡住信号：重复调用 ≥ ${S.stall.repeat}，预算已用约 ${S.stall.budgetPct}%`,st:{[a.id]:'blocked'}},
+ {from:'lead',to:[a.id],kind:'hint',text:'[主管 · 介入] 不要再读同一个文件，直接修改列表的渲染部分。',st:{[a.id]:'running'}});
+ if(b!=a)ev.push({from:b.id,to:['lead'],kind:'report',tainted:true,text:'done：已交付，读过网页，内容带污染标记。',st:{[b.id]:'done'}});
+ ev.push({from:a.id,to:['lead'],kind:'report',tainted:true,text:'done：已提交 diff 与自测说明。',st:{[a.id]:'done'}});
+ if(S.review.enabled)ev.push({kind:'system',text:`请求审查：${pname(S.review.profile)}（只读）`},{from:'lead',to:'all',kind:'chat',text:`审查员反馈 1 处问题，已采纳并记入履历。`});
+ ev.push({from:'lead',to:['user'],kind:'chat',text:'全部交付已接受并汇总；本次评分与经验已写入履历。',st:{lead:'done'}});
+ return ev}
+function msgHtml(m){
+ if(m.kind=='stall')return `<div class='sysrow warn'>⚠ ${esc(m.text)}</div>`;
+ if(m.kind=='system')return `<div class='sysrow'>${esc(m.text)}</div>`;
+ const to=m.to=='all'?'所有人':m.to.map(x=>'@'+who(x)).join(' ');
+ return `<div class='msg ${m.kind}'><div class='av sm' style='background:${agCol(m.from)}'>${esc(who(m.from).slice(0,1))}</div><div class='bub'><div class='mh'><b>${esc(who(m.from))}</b><span>→ ${esc(to)}</span>${m.private?"<span class='lock'>🔒 私聊</span>":''}${KIND[m.kind]?`<span>${KIND[m.kind]}</span>`:''}${m.tainted?"<span class='tn'>tainted</span>":''}</div><div>${esc(m.text)}</div></div></div>`}
+function roster(){
+ const row=(id,name,pid,extra)=>{const s=stat[id]||'idle';return `<div class='mem'><div class='l1'><div class='av sm' style='background:${agCol(id)}'>${esc(name.slice(0,1))}</div><b>${esc(name)}</b><span class='st ${s}'>${STL[s]}</span></div><small>${esc(pname(pid))} · ${extra}</small></div>`};
+ return `<h2>成员</h2><p class='hint'>状态随演示变化</p>`+row('lead','主管',S.leadProfile,`${S.leadBudget.rounds} 轮 / ${S.leadBudget.calls} 次`)+S.workers.map(w=>row(w.id,w.role,w.profile,`${w.rounds} 轮 / ${w.calls} 次 · ${w.tools.length} 个工具`)).join('')+`<div class='note'>私聊仅主管与用户可见；用户 @ 成员的消息会同时抄送主管。</div>`}
+function chatView(){
+ return `<div class='wrap'><section class='chatcol'><div class='feed' id='feed'>${chat.map(msgHtml).join('')||"<div class='none'>点击「运行演示」，查看派活、群聊、卡住介入与交付</div>"}</div><div class='cbar'><div class='chips'>${S.workers.map(w=>`<button class='pchip' data-act='at' data-v='${esc(w.role)}'>@${esc(w.role)}</button>`).join('')}</div><div class='crow'><input class='tx' id='cin' placeholder='以老板身份发言；@成员 指定接收人，不 @ 则发给所有人'><button class='btn pri' data-act='send'>发送</button><button class='btn' data-act='play'>运行演示</button></div></div></section><aside class='right' id='ros'>${roster()}</aside></div>`}
+function exportView(){
+ const out={leadProfile:S.leadProfile,profiles:S.profiles.map(p=>({...p})),team:{...S.team,leadBudget:S.leadBudget,injectMemoryIndex:S.mem.inject},workers:S.workers,stall:S.stall,review:S.review};
+ return `<div class='exp'><h2>导出配置</h2><p class='hint'>可直接回写到设计文档或作为 TeamSettings 的初始值，不含 API Key</p><div class='acts' style='margin:0 0 12px'><button class='btn pri' data-act='copy'>复制 JSON</button></div><pre class='code' id='json'>${esc(JSON.stringify(out,null,2))}</pre></div>`}
+
+function showModelsModal(){
+ const list=S.profiles.map(p=>`<div class='pitem'><div class='pav' style='background:${pcol(p)}'>${esc(p.label.slice(0,1))}</div><div class='grow'><div class='phead'><b>${esc(p.label)}</b>${p.id==S.leadProfile?"<span class='badge acc'>主管</span>":''}</div><div class='psub'>${PROV[p.provider]} · ${esc(p.model.slice(0,40))}</div></div><button class='btn' data-act='editProfile' data-pid='${p.id}' style='width:auto;padding:5px 12px;font-size:12px'>编辑</button></div>`).join('');
+ const html=`<div class='modal' data-act='closeModal'>
+  <form class='dlg' onclick='event.stopPropagation()'>
+   <div class='dlg-head'><h2>模型档案</h2><button type='button' class='ib' data-act='closeModal' title='关闭'><svg width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'><path d='M6 6l12 12M18 6 6 18'/></svg></button></div>
+   <p class='dlg-note'>每个档案对应一个 LLM 供应商 + 模型组合，可分别配置 API Key、价格、能力等级</p>
+   <div class='plist'>${list}</div>
+   <button type='button' class='btn' style='width:100%;margin-top:12px' data-act='addProfile'>＋ 新增档案</button>
+   <div style='display:flex;gap:8px;margin-top:16px;justify-content:flex-end'><button type='button' class='btn' data-act='closeModal'>关闭</button></div>
+  </form>
+ </div>`;
+ $('modal').innerHTML=html;
+ modal='profiles'}
+
+function editProfileModal(pid){
+ const p=prof(pid);if(!p)return;
+ const isLead=pid==S.leadProfile;
+ const html=`<div class='modal' data-act='closeModal'>
+  <form class='dlg' onclick='event.stopPropagation()'>
+   <div class='dlg-head'><h2>编辑 ${esc(p.label)}</h2><button type='button' class='ib' data-act='closeModal' title='关闭'><svg width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'><path d='M6 6l12 12M18 6 6 18'/></svg></button></div>
+   <div class='pform'>
+    <label class='f'><span>显示名</span><input type='text' class='tx' value='${esc(p.label)}' data-k='label' data-pid='${pid}'></label>
+    <div class='f'><span>协议</span><div class='seg'><button type='button' class='${p.provider=='anthropic'?'on':''}'  data-act='provSet' data-v='anthropic' data-pid='${pid}'>Anthropic</button><button type='button' class='${p.provider=='openai'?'on':''}' data-act='provSet' data-v='openai' data-pid='${pid}'>OpenAI</button></div></div>
+    <label class='f'><span>模型名</span><input type='text' class='tx' value='${esc(p.model)}' data-k='model' data-pid='${pid}'></label>
+    <label class='f'><span>Base URL</span><input type='text' class='tx' value='${esc(p.baseUrl)}' placeholder='默认官方' data-k='baseUrl' data-pid='${pid}'></label>
+    <label class='f'><span>API Key</span><input type='password' class='tx' placeholder='输入新 Key，留空则保持' autocomplete='new-password'></label>
+    ${p.provider=='openai'?`<div class='f'><span>接口模式</span><div class='seg'><button type='button' class='${p.apiMode=='responses'?'on':''}'  data-act='modeSet' data-v='responses' data-pid='${pid}'>Responses</button><button type='button' class='${p.apiMode=='chat'?'on':''}' data-act='modeSet' data-v='chat' data-pid='${pid}'>Chat Completions</button></div></div>`:''}
+    <div class='row'><label class='f'><span>最大输出 token</span><input type='number' class='tx' value='${p.maxTokens}' data-k='maxTokens' data-pid='${pid}'></label><label class='f'><span>上下文长度</span><input type='number' class='tx' value='${p.contextTokens}' data-k='contextTokens' data-pid='${pid}'></label></div>
+    <div class='f'><span>档位</span><div class='seg'><button type='button' class='${p.tier=='cheap'?'on':''}'  data-act='tierSet' data-v='cheap' data-pid='${pid}'>廉价</button><button type='button' class='${p.tier=='standard'?'on':''}' data-act='tierSet' data-v='standard' data-pid='${pid}'>标准</button><button type='button' class='${p.tier=='strong'?'on':''}' data-act='tierSet' data-v='strong' data-pid='${pid}'>强</button></div></div>
+    <div class='row'><label class='f'><span>输入价 $/M</span><input type='number' class='tx' value='${p.priceIn}' step='.01' data-k='priceIn' data-pid='${pid}'></label><label class='f'><span>输出价 $/M</span><input type='number' class='tx' value='${p.priceOut}' step='.01' data-k='priceOut' data-pid='${pid}'></label></div>
+    <label class='f'><span>能力描述</span><textarea class='tx' style='min-height:48px' data-k='notes' data-pid='${pid}'>${esc(p.notes)}</textarea></label>
+    <label class='sw'><input type='checkbox' ${p.enabled?'checked':''} data-k='enabled' data-pid='${pid}' data-cb='1'><span>启用该档案</span></label>
+   </div>
+   <div class='pacts'>
+    ${!isLead?`<button type='button' class='btn pri' data-act='setLead' data-pid='${pid}'>设为主管</button>`:''}
+    <button type='button' class='btn pri' data-act='saveProfile' data-pid='${pid}'>保存</button>
+    <button type='button' class='btn' data-act='closeModal'>取消</button>
+    ${S.profiles.length>1&&!isLead?`<button type='button' class='btn danger' style='margin-left:auto' data-act='delProfile' data-pid='${pid}'>删除</button>`:''}
+   </div>
+  </form>
+ </div>`;
+ $('modal').innerHTML=html;
+ modal='editProfile'}
+
+/* ---------- 渲染与事件 ---------- */
+function render(){
+ $('tabs').innerHTML=TABS.map(([k,t])=>`<button class='${tab==k?'on':''}' data-act='tab' data-v='${k}'>${t}</button>`).join('');
+ $('main').innerHTML=tab=='orch'?`<div class='wrap'><section class='left' id='flow'>${flow()}</section><aside class='right' id='insp'>${inspector()}</aside></div>`:tab=='chat'?chatView():exportView();
+ bindDrag();
+ const f=$('feed');if(f)f.scrollTop=f.scrollHeight}
+function refreshFlow(){if(tab=='orch'){$('flow').innerHTML=flow();bindDrag()}}
+function refreshChat(){if(tab!='chat')return;$('feed').innerHTML=chat.map(msgHtml).join('');$('feed').scrollTop=$('feed').scrollHeight;$('ros').innerHTML=roster()}
+function bindDrag(){
+ document.querySelectorAll('.pc').forEach(e=>{e.ondragstart=ev=>{dragId=e.dataset.id;ev.dataTransfer.setData('text/plain',dragId)}});
+ document.querySelectorAll('[data-lane]').forEach(l=>{
+  l.ondragover=ev=>{ev.preventDefault();l.classList.add('over')};
+  l.ondragleave=()=>l.classList.remove('over');
+  l.ondrop=ev=>{ev.preventDefault();const p=prof(dragId);if(p){p.tier=l.dataset.lane;sel={t:'profile',id:p.id};render()}dragId=null}})}
+function put(t){const o=obj(t.dataset.o,t.dataset.i);if(!o)return;o[t.dataset.k]=t.type=='checkbox'?t.checked:t.dataset.n?Number(t.value):t.value}
+document.addEventListener('input',e=>{const t=e.target;if(!t.dataset||!t.dataset.k)return;put(t);if(t.type=='range')t.nextElementSibling.textContent=t.value+(t.dataset.u||'');refreshFlow()});
+document.addEventListener('change',e=>{const t=e.target;if(t.tagName=='SELECT'&&t.dataset.k){put(t);render()}});
+document.addEventListener('keydown',e=>{
+ if(e.target.id=='cin'&&e.key=='Enter'&&!e.isComposing){e.preventDefault();ACT.send()}
+ else if(e.key=='Enter'&&e.target.dataset&&e.target.dataset.act&&!/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))e.target.click()});
+document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(!el)return;const f=ACT[el.dataset.act];if(f)f(el.dataset,el)});
+
+const ACT={
+ pick(d){sel={t:d.t,id:d.id||''};render()},
+ set(d){const o=obj(d.o,d.i);o[d.k]=d.v;render()},
+ tool(d){const w=wk(d.i);w.tools=w.tools.includes(d.v)?w.tools.filter(x=>x!=d.v):[...w.tools,d.v];render()},
+ tab(d){tab=d.v;render()},
+ theme(){const r=document.documentElement;r.dataset.theme=r.dataset.theme=='dark'?'light':'dark'},
+ reset(){clearTimers();S=init();sel={t:'lead',id:''};chat=[];stat={};modal=null;render();toast('已重置')},
+ models(){showModelsModal()},
+ editProfile(d){editProfileModal(d.pid)},
+ closeModal(){modal=null;$('modal').innerHTML='';render()},
+ provSet(d){const p=prof(d.pid);p.provider=d.v;p.apiMode=d.v=='openai'?'chat':'';editProfileModal(d.pid)},
+ modeSet(d){prof(d.pid).apiMode=d.v;editProfileModal(d.pid)},
+ tierSet(d){prof(d.pid).tier=d.v;editProfileModal(d.pid)},
+ saveProfile(d){
+  const p=prof(d.pid);const f=$('modal').querySelectorAll('input[data-pid],textarea[data-pid]');
+  f.forEach(e=>{if(e.dataset.k){const v=e.dataset.cb?e.checked:e.type=='number'?Number(e.value):e.value;p[e.dataset.k]=v}});
+  if(modal=='editProfile')toast('档案已更新');
+  ACT.closeModal()},
+ setLead(d){const p=prof(d.pid);if(!p.enabled){toast('请先启用该档案');return}S.leadProfile=d.pid;p.tier='strong';editProfileModal(d.pid)},
+ delProfile(d){if(S.workers.some(w=>w.profile==d.pid)||S.review.profile==d.pid){toast('仍有成员或审查员在使用该档案');return}S.profiles=S.profiles.filter(p=>p.id!=d.pid);ACT.closeModal();toast('已删除')},
+ addWorker(){if(S.workers.length>=S.team.maxWorkersPerTask){toast('已达到单任务成员上限');return}const id='w'+Date.now()%100000;S.workers.push({id,role:'新成员',profile:S.profiles.find(p=>p.enabled&&p.tier=='cheap')?.id||S.leadProfile,tools:['read_file'],rounds:8,calls:20,task:'',deliverable:''});sel={t:'worker',id};render()},
+ delWorker(d){S.workers=S.workers.filter(w=>w.id!=d.i);sel={t:'team',id:''};render()},
+ addProfile(){const id='p'+Date.now()%100000;S.profiles.push({id,label:'新档案',provider:'openai',model:'',baseUrl:'',apiMode:'chat',maxTokens:16000,contextTokens:200000,tier:'cheap',priceIn:0,priceOut:0,enabled:true,notes:''});editProfileModal(id)},
+ at(d){const i=$('cin');i.value=`@${d.v} `+i.value;i.focus()},
+ send(){
+  const i=$('cin');const text=i.value.trim();if(!text)return;
+  const w=S.workers.find(x=>text.includes('@'+x.role));
+  chat.push({from:'user',to:w?[w.id]:'all',kind:'chat',text});
+  if(w)chat.push({kind:'system',text:`已同时抄送主管`});
+  i.value='';refreshChat();
+  setTimeout(()=>{chat.push(w?{from:w.id,to:['user'],kind:'chat',text:'收到，已按你的要求调整后续步骤。'}:{from:'lead',to:['user'],kind:'chat',text:'收到，我来评估是否需要重新分派。'});refreshChat()},700)},
+ play(){clearTimers();chat=[];stat={lead:'running'};refreshChat();script().forEach((e,i)=>timers.push(setTimeout(()=>{chat.push(e);if(e.st)Object.assign(stat,e.st);refreshChat()},i*900)))},
+ copy(){navigator.clipboard.writeText($('json').textContent).then(()=>toast('已复制'),()=>toast('复制失败'))}
+};
+function clearTimers(){timers.forEach(clearTimeout);timers=[]}
+render();
+</script>
+</body>
+</html>
