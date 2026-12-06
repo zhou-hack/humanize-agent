@@ -7,6 +7,7 @@ import SearchModal from './components/SearchModal.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import ToastMessage from './components/ToastMessage.vue'
 import { useAgentRun } from './composables/useAgentRun'
+import { replayAgents, replayChannel } from './teamReplay'
 import { useHistory, baseName, formatDay } from './composables/useHistory'
 import { useTheme } from './composables/useTheme'
 import { useToast } from './composables/useToast'
@@ -31,6 +32,12 @@ const chatPane = ref(null)
 const hasLive = computed(() => msgs.value.length > 0 || running.value)
 const viewingHistory = computed(() => history.selected.value !== null)
 const view = computed(() => viewingHistory.value ? 'history' : hasLive.value ? 'chat' : 'home')
+// 历史会话里的团队运行：只读回看成员轨迹与频道消息
+const replayRuns = computed(() => viewingHistory.value ? history.team.value : [])
+const replayAgentList = computed(() => replayAgents(replayRuns.value))
+const replayChannelList = computed(() => replayChannel(replayRuns.value))
+const hasReplay = computed(() => replayAgentList.value.length > 0)
+const traceShown = computed(() => view.value === 'chat' || (view.value === 'history' && hasReplay.value))
 const activeId = computed(() => viewingHistory.value ? history.selected.value.id : hasLive.value ? 'live' : '')
 
 const normalize = (path) => (path ?? '').replace(/[\\/]+$/, '').toLowerCase()
@@ -183,6 +190,9 @@ watch(running, (value, previous) => {
   }
 })
 watch(hasLive, (value) => {
+  if (!value && !hasReplay.value) traceOpen.value = false
+})
+watch(traceShown, (value) => {
   if (!value) traceOpen.value = false
 })
 
@@ -280,7 +290,7 @@ async function handleRemove(conversation) {
   <div
     class="app"
     :data-side="sideClosed ? 'closed' : 'open'"
-    :data-trace="traceOpen && view === 'chat' ? 'open' : 'closed'">
+    :data-trace="traceOpen && traceShown ? 'open' : 'closed'">
     <aside class="side">
       <SideBar
         :groups="groups"
@@ -317,6 +327,7 @@ async function handleRemove(conversation) {
       :msgs="shownMsgs"
       :side-closed="sideClosed"
       :trace-open="traceOpen"
+      :trace-available="view === 'history' && hasReplay"
       :history-loading="history.messagesLoading.value"
       :history-error="history.messagesError.value"
       :history-has-more="history.messagesHasMore.value"
@@ -339,7 +350,17 @@ async function handleRemove(conversation) {
       @history-retry="history.loadMessages(false)" />
 
     <aside class="trace">
-      <TraceDrawer :steps="steps" :agents="agents" :channel="channel" :lead-model="model" :status="status" :tokens="tokens" @close="traceOpen = false" />
+      <TraceDrawer
+        v-if="view === 'history'"
+        :key="history.selected.value?.id"
+        :steps="[]"
+        :agents="replayAgentList"
+        :channel="replayChannelList"
+        status=""
+        :tokens="0"
+        readonly
+        @close="traceOpen = false" />
+      <TraceDrawer v-else :steps="steps" :agents="agents" :channel="channel" :lead-model="model" :status="status" :tokens="tokens" @close="traceOpen = false" />
     </aside>
 
     <SearchModal

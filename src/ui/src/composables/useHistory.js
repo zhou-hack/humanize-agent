@@ -1,5 +1,5 @@
 import { computed, ref } from 'vue'
-import { deleteHistory, getHistory, getHistoryMessages, renameHistory } from '../api'
+import { deleteHistory, getHistory, getHistoryMessages, getHistoryTeam, renameHistory } from '../api'
 
 const SORT_KEY = 'humanize-history-sort'
 
@@ -39,6 +39,8 @@ export function useHistory() {
   const messagesHasMore = ref(false)
   const messagesLoading = ref(false)
   const messagesError = ref('')
+  // 这个会话里的团队运行回放（成员、轨迹、评价、频道消息）；没有团队运行时为空
+  const team = ref([])
   let listRequest = 0
   let messageRequest = 0
 
@@ -74,7 +76,19 @@ export function useHistory() {
     messagesOffset.value = 0
     messagesHasMore.value = false
     messagesError.value = ''
+    team.value = []
+    void loadTeam(conversation.id)
     await loadMessages(false)
+  }
+
+  // 团队回放只是附加信息：取不到不影响看对话
+  async function loadTeam(id) {
+    try {
+      const data = await getHistoryTeam(id)
+      if (selected.value?.id === id) team.value = data.runs ?? []
+    } catch {
+      if (selected.value?.id === id) team.value = []
+    }
   }
 
   // 按 id 打开：先查已加载的列表，没有再向服务端取（刷新后列表只有第一页）
@@ -89,6 +103,7 @@ export function useHistory() {
     messageRequest += 1
     selected.value = null
     messages.value = []
+    team.value = []
     messagesLoading.value = false
   }
 
@@ -135,7 +150,7 @@ export function useHistory() {
 
   return {
     conversations, sortedConversations, nextBefore, loading, error, sort, selected,
-    messages, messagesHasMore, messagesLoading, messagesError,
+    messages, team, messagesHasMore, messagesLoading, messagesError,
     load, setSort, open, openById, close, loadMessages, rename, remove
   }
 }

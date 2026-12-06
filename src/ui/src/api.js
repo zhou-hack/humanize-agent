@@ -30,6 +30,11 @@ export async function getHistoryMessages(id, offset = 0) {
   return expectJson(response)
 }
 
+export async function getHistoryTeam(id) {
+  const response = await fetch(`/api/history/${encodeURIComponent(id)}/team`)
+  return expectJson(response)
+}
+
 export async function getJson(path) {
   const response = await fetch(path)
   return expectJson(response)

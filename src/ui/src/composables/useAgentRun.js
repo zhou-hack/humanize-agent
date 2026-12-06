@@ -1,5 +1,6 @@
 import { computed, ref, watch } from 'vue'
 import { attachAgentRun, getHistoryMessages, getJson, getState, postJson, streamAgentRun } from '../api'
+import { reviewText } from '../teamReplay'
 import { toViewMessages } from './useHistory'
 
 let seq = 0
@@ -283,6 +284,15 @@ export function useAgentRun() {
         const text = `疑似卡住：${ev.reasons.join('；')}`
         member.timeline.push({ id: uid(), kind: 'alert', text })
         msgs.value.push({ id: uid(), kind: 'system', text: `成员「${member.role}」${text}` })
+        break
+      }
+
+      case 'agent_review': {
+        if (!isMember(ev.agentId)) break
+        const member = ensureAgent(ev.agentId)
+        const text = reviewText(ev)
+        member.timeline.push({ id: uid(), kind: 'review', text })
+        msgs.value.push({ id: uid(), kind: 'system', text: `主管评价成员「${member.role}」：${text}` })
         break
       }
 

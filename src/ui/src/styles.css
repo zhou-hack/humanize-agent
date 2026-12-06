@@ -365,6 +365,7 @@ pre{margin:0}
 /* 频道消息 */
 .tnote{margin-bottom:8px;padding:6px 12px;border:1px solid var(--line);border-radius:10px;font-size:12.5px;line-height:1.6;white-space:pre-wrap;word-break:break-word;color:var(--muted)}
 .tnote-alert{border-color:var(--err);color:var(--err)}
+.tnote-review{border-color:var(--ok, var(--line));color:var(--text)}
 .tnote-lead{border-color:var(--accent);background:var(--accent-soft);color:var(--text)}
 .cmsg{margin-bottom:8px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-size:13px}
 .cmsg-user{border-color:var(--accent);background:var(--accent-soft)}

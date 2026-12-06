@@ -12,6 +12,8 @@ const props = defineProps({
   msgs: { type: Array, required: true },
   sideClosed: Boolean,
   traceOpen: Boolean,
+  /** 历史会话里有团队运行时，也可以打开轨迹抽屉回看。 */
+  traceAvailable: Boolean,
   historyLoading: Boolean,
   historyError: { type: String, default: '' },
   historyHasMore: Boolean,
@@ -112,9 +114,9 @@ defineExpose({
       </button>
       <span class="ttl">{{ title }}</span>
       <span class="grow"></span>
-      <button v-if="view === 'chat'" class="ghost" :class="{ on: traceOpen }" @click="emit('toggle-trace')">
+      <button v-if="view === 'chat' || traceAvailable" class="ghost" :class="{ on: traceOpen }" @click="emit('toggle-trace')">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h6"/></svg>
-        执行轨迹
+        {{ view === 'chat' ? '执行轨迹' : '团队回看' }}
       </button>
     </header>
 

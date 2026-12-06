@@ -12,7 +12,9 @@ const props = defineProps({
   /** 主管的模型名，用于页签上的头像 */
   leadModel: { type: String, default: '' },
   /** 频道消息（含私聊）：[{ id, from, to, kind, content, tainted, createdAt, private? }] */
-  channel: { type: Array, default: () => [] }
+  channel: { type: Array, default: () => [] },
+  /** 只读回看历史会话的团队运行：没有主管页签，打开时落在第一个成员上。 */
+  readonly: Boolean
 })
 const emit = defineEmits(['close'])
 
@@ -22,9 +24,9 @@ const STATUS = {
 }
 const KIND = { task: '任务', report: '交付', ask: '求助', chat: '', system: '系统' }
 
-const active = ref('lead')
+const active = ref(props.readonly ? '' : 'lead')
 const tabs = computed(() => [
-  { id: 'lead', label: '主管', model: props.leadModel, count: props.steps.length },
+  ...(props.readonly ? [] : [{ id: 'lead', label: '主管', model: props.leadModel, count: props.steps.length }]),
   ...props.agents.map((agent) => ({
     id: agent.id,
     label: agent.role,
@@ -40,16 +42,16 @@ const roleOf = (id) => {
   return props.agents.find((agent) => agent.id === id)?.role ?? id
 }
 const toLabel = (to) => (to === 'all' ? '所有人' : to.map(roleOf).join('、'))
-// 选中的成员不在了（任务重开、成员被清空）时回退到主管
+// 选中的成员不在了（任务重开、成员被清空、换了历史会话）时回退到主管；只读回看时回退到第一个页签
 watch(tabs, (list) => {
-  if (!list.some((tab) => tab.id === active.value)) active.value = 'lead'
-})
+  if (!list.some((tab) => tab.id === active.value)) active.value = props.readonly ? list[0]?.id ?? '' : 'lead'
+}, { immediate: true })
 </script>
 
 <template>
   <div class="trace-in">
     <div class="th">
-      执行轨迹<span class="grow"></span>
+      {{ readonly ? '团队回看' : '执行轨迹' }}<span class="grow"></span>
       <button class="ib" title="关闭" aria-label="关闭" @click="emit('close')">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
       </button>
@@ -112,12 +114,13 @@ watch(tabs, (list) => {
           <div v-else-if="entry.kind === 'text'" class="ttext">{{ entry.text }}</div>
           <div v-else-if="entry.kind === 'alert'" class="tnote tnote-alert" role="status">⚠ {{ entry.text }}</div>
           <div v-else-if="entry.kind === 'intervention'" class="tnote tnote-lead" role="status">主管介入 {{ entry.text }}</div>
+          <div v-else-if="entry.kind === 'review'" class="tnote tnote-review" role="status">主管评价：{{ entry.text }}</div>
           <TraceStep v-else :step="entry.step" />
         </template>
       </div>
     </template>
 
-    <template v-else>
+    <template v-else-if="!readonly">
       <div class="stat">
         <span>状态 <b>{{ status }}</b></span>
         <span>步骤 <b>{{ steps.length }}</b></span>

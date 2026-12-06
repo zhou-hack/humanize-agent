@@ -69,11 +69,39 @@ const probingId = ref('')
 const adding = ref(false)
 const armedId = ref('')
 const draft = reactive({
-  provider: 'anthropic', model: '', baseUrl: '', apiKey: '', apiMode: 'responses', maxTokens: 4096
+  provider: 'anthropic', model: '', baseUrl: '', apiKey: '', apiMode: 'responses', maxTokens: 4096,
+  tier: 'standard', notes: '', inputPrice: '', outputPrice: ''
 })
 const memberProfiles = computed(() =>
   (team.value?.profiles ?? []).filter((profile) => profile.id !== team.value?.leadProfile)
 )
+const leadProfile = computed(() =>
+  (team.value?.profiles ?? []).find((profile) => profile.id === team.value?.leadProfile) ?? null
+)
+
+// 档案信息：档位、擅长和单价，写给主管派活时参考；单价只用来估算费用
+const TIERS = [
+  { id: 'cheap', label: '便宜' },
+  { id: 'standard', label: '标准' },
+  { id: 'strong', label: '强' }
+]
+const editingId = ref('')
+const edit = reactive({ tier: 'standard', notes: '', inputPrice: '', outputPrice: '' })
+const editingProfile = computed(() => (team.value?.profiles ?? []).find((profile) => profile.id === editingId.value) ?? null)
+
+/** 单价输入框的值转成提交的数：留空表示没填。 */
+function priceValue(value) {
+  const text = String(value ?? '').trim()
+  return text === '' ? null : Number(text)
+}
+
+function profileMeta(profile) {
+  const tier = TIERS.find((item) => item.id === profile.tier)?.label ?? ''
+  const price = profile.inputPrice !== null && profile.outputPrice !== null
+    ? ` · $${profile.inputPrice}/$${profile.outputPrice} 每百万 token`
+    : ''
+  return `${profile.provider === 'openai' ? 'OpenAI' : 'Anthropic'}${profile.id === team.value?.leadProfile ? '' : ` · ${tier}档`}${price}`
+}
 const canAdd = computed(() => draft.model.trim().length > 0 && draft.apiKey.trim().length > 0)
 
 const keyPlaceholder = computed(() => {
@@ -197,6 +225,11 @@ function startAdd() {
   draft.model = ''
   draft.baseUrl = ''
   draft.apiKey = ''
+  draft.tier = 'standard'
+  draft.notes = ''
+  draft.inputPrice = ''
+  draft.outputPrice = ''
+  editingId.value = ''
   teamProbe.value = null
   teamError.value = ''
   adding.value = true
@@ -227,13 +260,45 @@ async function addProfile() {
       baseUrl: draft.baseUrl.trim(),
       apiKey: draft.apiKey.trim(),
       apiMode: draft.apiMode,
-      maxTokens: draft.maxTokens
+      maxTokens: draft.maxTokens,
+      tier: draft.tier,
+      notes: draft.notes.trim(),
+      inputPrice: priceValue(draft.inputPrice),
+      outputPrice: priceValue(draft.outputPrice)
     }
   ]
   if (await saveTeam({ profiles })) {
     adding.value = false
     teamProbe.value = null
   }
+}
+
+function startEdit(profile) {
+  adding.value = false
+  editingId.value = profile.id
+  Object.assign(edit, {
+    tier: profile.tier,
+    notes: profile.notes ?? '',
+    inputPrice: profile.inputPrice ?? '',
+    outputPrice: profile.outputPrice ?? ''
+  })
+  teamError.value = ''
+}
+
+async function saveEdit() {
+  const id = editingId.value
+  if (!id || teamBusy.value) return
+  const isLead = id === team.value?.leadProfile
+  const profiles = (team.value?.profiles ?? []).map((profile) => profile.id === id
+    ? {
+        id,
+        ...(isLead ? {} : { tier: edit.tier }),
+        notes: edit.notes.trim(),
+        inputPrice: priceValue(edit.inputPrice),
+        outputPrice: priceValue(edit.outputPrice)
+      }
+    : { id: profile.id })
+  if (await saveTeam({ profiles })) editingId.value = ''
 }
 
 // 删除要点两次：第一次只是进入确认状态
@@ -369,11 +434,19 @@ const testDraft = () => testProfile({
 
           <div class="field">
             <span class="field-l">成员模型</span>
+            <div v-if="leadProfile" class="prow">
+              <div class="opt-main">
+                <span class="nm">{{ leadProfile.model }}</span>
+                <span class="path">主管 · {{ profileMeta(leadProfile) }}</span>
+              </div>
+              <button type="button" class="link" :disabled="running || teamBusy" @click="startEdit(leadProfile)">信息</button>
+            </div>
             <div v-for="p in memberProfiles" :key="p.id" class="prow">
               <div class="opt-main">
                 <span class="nm">{{ p.model }}</span>
-                <span class="path">{{ p.provider === 'openai' ? 'OpenAI' : 'Anthropic' }} · {{ p.apiKeyHint || '未填 Key' }}</span>
+                <span class="path">{{ profileMeta(p) }} · {{ p.apiKeyHint || '未填 Key' }}</span>
               </div>
+              <button type="button" class="link" :disabled="running || teamBusy" @click="startEdit(p)">信息</button>
               <button type="button" class="link" :disabled="running || Boolean(probingId)" @click="testSaved(p)">
                 {{ probingId === p.id ? '测试中…' : '测试' }}
               </button>
@@ -383,6 +456,25 @@ const testDraft = () => testProfile({
             </div>
             <span v-if="!memberProfiles.length" class="field-h">还没有成员模型</span>
             <span class="field-h">不在列表里的模型名沿用主管的协议和 Key；需要换协议或 Key 时在这里添加。</span>
+
+            <div v-if="editingProfile" class="pform">
+              <span class="field-h">{{ editingProfile.model }} 的信息（主管派活时参考，单价只用来估算费用）</span>
+              <div v-if="editingProfile.id !== team?.leadProfile" class="seg2 compact">
+                <button v-for="t in TIERS" :key="t.id" type="button" :class="{ on: edit.tier === t.id }" @click="edit.tier = t.id">
+                  {{ t.label }}
+                </button>
+              </div>
+              <input v-model="edit.notes" class="tx" maxlength="500" placeholder="擅长什么，例如：复杂重构、长文档总结" autocomplete="off">
+              <div class="inline-row">
+                <input v-model="edit.inputPrice" class="tx" type="number" min="0" step="any" placeholder="输入单价 $/百万 token">
+                <input v-model="edit.outputPrice" class="tx" type="number" min="0" step="any" placeholder="输出单价 $/百万 token">
+              </div>
+              <div class="inline-row">
+                <span class="grow"></span>
+                <button type="button" class="btn" @click="editingId = ''">取消</button>
+                <button type="button" class="btn pri" :disabled="teamBusy" @click="saveEdit">保存</button>
+              </div>
+            </div>
 
             <div v-if="adding" class="pform">
               <div class="seg2 compact">
@@ -407,6 +499,16 @@ const testDraft = () => testProfile({
                 <button v-for="m in MODES" :key="m.id" type="button" :class="{ on: draft.apiMode === m.id }" @click="draft.apiMode = m.id">
                   {{ m.label }}
                 </button>
+              </div>
+              <div class="seg2 compact">
+                <button v-for="t in TIERS" :key="t.id" type="button" :class="{ on: draft.tier === t.id }" @click="draft.tier = t.id">
+                  {{ t.label }}档
+                </button>
+              </div>
+              <input v-model="draft.notes" class="tx" maxlength="500" placeholder="擅长什么（选填），例如：复杂重构、长文档总结" autocomplete="off">
+              <div class="inline-row">
+                <input v-model="draft.inputPrice" class="tx" type="number" min="0" step="any" placeholder="输入单价 $/百万 token（选填）">
+                <input v-model="draft.outputPrice" class="tx" type="number" min="0" step="any" placeholder="输出单价（选填）">
               </div>
               <div class="inline-row">
                 <button type="button" class="btn probe-btn" :disabled="!canAdd || Boolean(probingId)" @click="testDraft">
