@@ -1,6 +1,8 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
 import MessageItem from './MessageItem.vue'
+import GroupThread from './GroupThread.vue'
+import ModelAvatar from './ModelAvatar.vue'
 import ToolIcon from './ToolIcon.vue'
 import Composer from './Composer.vue'
 import { argSummary } from '../toolSummary'
@@ -18,7 +20,12 @@ const props = defineProps({
   historyError: { type: String, default: '' },
   historyHasMore: Boolean,
   queued: { type: Array, default: () => [] },
-  composer: { type: Object, required: true }
+  composer: { type: Object, required: true },
+  /** 群聊界面（多 Agent 模式）：主管、成员和频道消息按时间排在一起。 */
+  team: Boolean,
+  channel: { type: Array, default: () => [] },
+  agents: { type: Array, default: () => [] },
+  leadModel: { type: String, default: '' }
 })
 const emit = defineEmits([
   'send', 'stop', 'send-now', 'retry', 'edit', 'decide', 'answer', 'open-side', 'toggle-trace', 'fork',
@@ -26,6 +33,14 @@ const emit = defineEmits([
 ])
 
 const SUGGESTIONS = ['拆解并实现功能', '修复报错', '审阅改动', '解释代码']
+const TEAM_SUGGESTIONS = ['拆成几块并行做', '让两个模型互相审查', '调研后出方案', '修复报错并补测试']
+
+// 群聊头部的参与者：主管加上所有出现过的成员（模型头像叠在一起）
+const participants = computed(() => [
+  { id: 'lead', name: '主管', model: props.leadModel },
+  ...props.agents.map((agent) => ({ id: agent.id, name: agent.role, model: agent.model }))
+])
+const busyCount = computed(() => props.agents.filter((agent) => ['running', 'waiting', 'paused'].includes(agent.status)).length)
 const scroller = ref(null)
 
 // 相邻的相同调用（同一工具、同一参数摘要，中间只隔着思考块）合并成一张卡片，显示 ×N；
@@ -91,7 +106,7 @@ const waiting = computed(() => {
   return false
 })
 
-watch([() => props.msgs, waiting, () => props.queued.length], () => {
+watch([() => props.msgs, waiting, () => props.queued.length, () => props.channel.length, busyCount], () => {
   if (props.view !== 'chat') return
   nextTick(() => {
     const el = scroller.value
@@ -113,6 +128,12 @@ defineExpose({
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
       </button>
       <span class="ttl">{{ title }}</span>
+      <span v-if="team && view !== 'home'" class="gc-members" :title="participants.map((p) => p.name).join('、')">
+        <span class="gc-stack">
+          <ModelAvatar v-for="p in participants.slice(0, 5)" :key="p.id" :model="p.model" :name="p.name" :size="22" />
+        </span>
+        <span class="gc-count">{{ participants.length }} 位{{ busyCount ? ` · ${busyCount} 位在忙` : '' }}</span>
+      </span>
       <span class="grow"></span>
       <button v-if="view === 'chat' || traceAvailable" class="ghost" :class="{ on: traceOpen }" @click="emit('toggle-trace')">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h6"/></svg>
@@ -121,12 +142,25 @@ defineExpose({
     </header>
 
     <div v-if="view !== 'home'" ref="scroller" class="scroll">
-      <div class="thread">
+      <div class="thread" :class="{ 'thread-group': team }">
         <div v-if="view === 'history' && historyError" class="side-err">
           <span>{{ historyError }}</span>
           <button class="link" @click="emit('history-retry')">重试</button>
         </div>
-        <TransitionGroup name="msg">
+        <GroupThread
+          v-if="team"
+          :msgs="msgs"
+          :channel="channel"
+          :agents="agents"
+          :lead-model="leadModel"
+          :waiting="waiting"
+          :queued="queued"
+          :readonly="view === 'history'"
+          @decide="(id, ok) => emit('decide', id, ok)"
+          @answer="(id, answers) => emit('answer', id, answers)"
+          @send-now="id => emit('send-now', id)"
+          @reply="name => composerRef?.fill(`@${name} `)" />
+        <TransitionGroup v-else name="msg">
           <MessageItem
             v-for="m in displayMsgs"
             :key="m.id"
@@ -138,8 +172,8 @@ defineExpose({
             @decide="(id, ok) => emit('decide', id, ok)"
             @answer="(id, answers) => emit('answer', id, answers)" />
         </TransitionGroup>
-        <div v-if="waiting" class="think-live" role="status"><ToolIcon name="thinking" />思考中…</div>
-        <div v-for="q in queued" :key="q.id" class="m m-user m-queued">
+        <div v-if="waiting && !team" class="think-live" role="status"><ToolIcon name="thinking" />思考中…</div>
+        <div v-for="q in team ? [] : queued" :key="q.id" class="m m-user m-queued">
           <div class="msg-u q" tabindex="0">
             <span class="q-text">{{ q.text }}</span>
             <span class="q-act">
@@ -156,17 +190,18 @@ defineExpose({
     </div>
 
     <div v-if="view !== 'history'" class="dock">
-      <h1 class="hero">想让 Agent 做什么？</h1>
+      <h1 class="hero">{{ team ? '想让团队做什么？' : '想让 Agent 做什么？' }}</h1>
       <Composer
         ref="composerRef"
         v-bind="composer"
+        :group="team"
         @send="text => emit('send', text)"
         @stop="emit('stop')"
         @update:mode="value => emit('update:mode', value)"
         @update:effort="value => emit('update:effort', value)"
         @select-workspace="path => emit('select-workspace', path)" />
       <div class="chips">
-        <button v-for="s in SUGGESTIONS" :key="s" @click="composerRef?.fill(s)">{{ s }}</button>
+        <button v-for="s in team ? TEAM_SUGGESTIONS : SUGGESTIONS" :key="s" @click="composerRef?.fill(s)">{{ s }}</button>
       </div>
     </div>
 

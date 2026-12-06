@@ -38,6 +38,10 @@ const replayAgentList = computed(() => replayAgents(replayRuns.value))
 const replayChannelList = computed(() => replayChannel(replayRuns.value))
 const hasReplay = computed(() => replayAgentList.value.length > 0)
 const traceShown = computed(() => view.value === 'chat' || (view.value === 'history' && hasReplay.value))
+// 群聊界面：多 Agent 模式下的实时对话，或带团队运行记录的历史对话；单 Agent 模式保持原样
+const groupView = computed(() => view.value === 'history' ? hasReplay.value : teamMode.value)
+const groupAgents = computed(() => view.value === 'history' ? replayAgentList.value : agents.value)
+const groupChannel = computed(() => view.value === 'history' ? replayChannelList.value : channel.value)
 const activeId = computed(() => viewingHistory.value ? history.selected.value.id : hasLive.value ? 'live' : '')
 
 const normalize = (path) => (path ?? '').replace(/[\\/]+$/, '').toLowerCase()
@@ -328,6 +332,10 @@ async function handleRemove(conversation) {
       :side-closed="sideClosed"
       :trace-open="traceOpen"
       :trace-available="view === 'history' && hasReplay"
+      :team="groupView"
+      :agents="groupAgents"
+      :channel="groupChannel"
+      :lead-model="model"
       :history-loading="history.messagesLoading.value"
       :history-error="history.messagesError.value"
       :history-has-more="history.messagesHasMore.value"

@@ -27,7 +27,9 @@ const props = defineProps({
   skills: { type: Array, default: () => [] },
   mcpServers: { type: Array, default: () => [] },
   /** 多 Agent 模式下仍在运行的成员角色名；运行中发消息时以 @ 开头的会直接进频道 */
-  members: { type: Array, default: () => [] }
+  members: { type: Array, default: () => [] },
+  /** 群聊（多 Agent 模式）：运行中有成员在干活时，发出的消息都进频道，没有 @ 就是发给所有人 */
+  group: Boolean
 })
 const emit = defineEmits(['send', 'stop', 'update:mode', 'update:effort', 'select-workspace'])
 
@@ -43,7 +45,16 @@ const locked = computed(() => props.running || props.busy)
 const canSend = computed(() => !props.busy && draft.value.trim().length > 0)
 const modeLabel = computed(() => props.mode === 'workspace' ? '工作区' : '审批')
 // 运行中且有成员：@ 开头的消息直接进频道，不排队；挂了引用卡片时整条消息会排在引用行之后，不会进频道
-const toChannel = computed(() => props.running && props.members.length > 0 && !refs.value.length && draft.value.trim().startsWith('@'))
+const toChannel = computed(() => props.running && props.members.length > 0 && !refs.value.length
+  && (props.group || draft.value.trim().startsWith('@')))
+const placeholder = computed(() => {
+  if (props.group) {
+    return props.running && props.members.length
+      ? '在群里说点什么…  @成员名 单独发给他，不 @ 发给所有人'
+      : '向团队描述任务…，输入 @ 引用模块或历史对话'
+  }
+  return props.running && props.members.length ? '描述任务…，运行中输入 @成员名 内容 直接发到频道' : '描述任务…，输入 @ 引用模块或历史对话'
+})
 const sendTitle = computed(() => toChannel.value ? '发到频道' : props.running ? '加入队列' : '发送')
 
 const MODES = [
@@ -210,7 +221,7 @@ defineExpose({
       ref="input"
       v-model="draft"
       class="box-input"
-      :placeholder="running && members.length ? '描述任务…，运行中输入 @成员名 内容 直接发到频道' : '描述任务…，输入 @ 引用模块或历史对话'"
+      :placeholder="placeholder"
       rows="2"
       @keydown="onKey"
       @input="syncMention"

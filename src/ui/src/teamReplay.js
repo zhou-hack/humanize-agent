@@ -46,17 +46,16 @@ export function reviewText(review) {
   return `${verdict} ${review.score}/5 · ${review.taskTag}${review.lesson ? `：${review.lesson}` : ''}`
 }
 
-/** 全部运行里的成员；一个会话有多次团队运行时，角色名前加运行序号以示区分。 */
+/** 全部运行里的成员，按运行顺序排列；角色名保持原样，聊天里按时间先后区分。 */
 export function replayAgents(runs) {
-  const multiple = runs.length > 1
-  return runs.flatMap((run, runIndex) => run.agents.map((agent) => {
+  return runs.flatMap((run) => run.agents.map((agent) => {
     const timeline = stepEntries(agent.id, agent.steps)
     if (agent.review) {
       timeline.push({ id: `${agent.id}-review`, kind: 'review', text: reviewText(agent.review) })
     }
     return {
       id: agent.id,
-      role: multiple ? `#${runIndex + 1} ${agent.role}` : agent.role,
+      role: agent.role,
       model: agent.model,
       task: agent.instructions,
       status: agent.status,
