@@ -45,6 +45,40 @@ export interface LeadToolHandlers {
   cancel(agentId: string, reason: string): void
   inspect(agentId: string, steps: number, context: ToolContext): AgentInspection
   intervene(input: InterveneInput, context: ToolContext): Promise<InterveneResult>
+  review(input: ReviewInput, context: ToolContext): ReviewResult
+  requestReview(input: RequestReviewInput, context: ToolContext): DelegateResult
+}
+
+/** review_result 的参数：字段名与工具的 JSON 参数一致。 */
+export interface ReviewInput {
+  agent_id: string
+  accepted: boolean
+  score: number
+  task_tag: string
+  lesson?: string
+  /** 审查过这次交付的审查员 id（request_review 返回的 agent_id）。 */
+  reviewer_id?: string
+  /** 是否采纳了审查意见；填了 reviewer_id 才有意义。 */
+  review_adopted?: boolean
+}
+
+export interface ReviewResult {
+  agent_id: string
+  model: string
+  recorded: true
+  tokens: number
+  /** 按单价估算的费用（美元）；没填单价时没有这一项。 */
+  cost?: number
+  note?: string
+}
+
+/** request_review 的参数：字段名与工具的 JSON 参数一致。 */
+export interface RequestReviewInput {
+  agent_id: string
+  /** 审查员的模型名；缺省时优先选与被审成员不同厂商的模型。 */
+  model?: string
+  /** 审查重点。 */
+  focus?: string
 }
 
 /** inspect_agent 的结果：成员的最近轨迹。 */
@@ -287,6 +321,57 @@ export function createLeadTools(handlers: LeadToolHandlers, workerToolNames: str
       repeatable: true,
       timeoutMs: ASK_LEAD_TIMEOUT_MS + GRACE_MS,
       handler: async (args, context) => handlers.intervene(args as InterveneInput, context)
+    },
+    ...createReviewTools(handlers)
+  ]
+}
+
+/** 评价与审查：写履历、派只读审查员。 */
+function createReviewTools(handlers: LeadToolHandlers): ToolDefinition[] {
+  return [
+    {
+      name: 'review_result',
+      description: [
+        '评价一个已结束成员的交付，写入团队履历：accepted 是否验收、score 1-5 分、task_tag 任务类型（如「前端改动」「调研」「重构」，同类任务用同一个词）、lesson 一句经验（这个模型在这类任务上哪里好、哪里要注意）。',
+        '每个成员只能评价一次，还在运行的成员不能评价。评价只写事实，写进去的经验会出现在以后派活的参考里。',
+        '请求过审查的，填 reviewer_id 和 review_adopted 记下是否采纳了审查意见。'
+      ].join('\n'),
+      parameters: {
+        type: 'object',
+        properties: {
+          agent_id: { type: 'string', minLength: 1, maxLength: 40 },
+          accepted: { type: 'boolean' },
+          score: { type: 'integer', minimum: 1, maximum: 5 },
+          task_tag: { type: 'string', minLength: 1, maxLength: 30 },
+          lesson: { type: 'string', maxLength: 300 },
+          reviewer_id: { type: 'string', minLength: 1, maxLength: 40 },
+          review_adopted: { type: 'boolean' }
+        },
+        required: ['agent_id', 'accepted', 'score', 'task_tag'],
+        additionalProperties: false
+      },
+      effect: 'read',
+      handler: async (args, context) => handlers.review(args as ReviewInput, context)
+    },
+    {
+      name: 'request_review',
+      description: [
+        '派一个只读审查员审查某个成员的交付，立即返回审查员 id，结论在 wait_for 的 report 事件里（第一行是结论，其后是问题清单）。',
+        '审查员只有读取类工具，不会改动任何东西。不指定 model 时，优先选与被审成员不同厂商的模型：不同模型的错误更不容易重叠。',
+        '是否采纳审查意见由你决定。'
+      ].join('\n'),
+      parameters: {
+        type: 'object',
+        properties: {
+          agent_id: { type: 'string', minLength: 1, maxLength: 40 },
+          model: { type: 'string', minLength: 1, maxLength: 200 },
+          focus: { type: 'string', minLength: 1, maxLength: 2000 }
+        },
+        required: ['agent_id'],
+        additionalProperties: false
+      },
+      effect: 'read',
+      handler: async (args, context) => handlers.requestReview(args as RequestReviewInput, context)
     }
   ]
 }

@@ -37,6 +37,17 @@ export type TeamEvent =
   | { type: 'stall_alert'; agentId: string; role: string; reasons: string[] }
   /** 主管对成员的一次介入。 */
   | { type: 'intervention'; agentId: string; role: string; mode: string; summary: string; model?: string }
+  /** 主管对一次交付的评价，已写入团队履历。 */
+  | {
+      type: 'agent_review'
+      agentId: string
+      role: string
+      model: string
+      accepted: boolean
+      score: number
+      taskTag: string
+      lesson: string
+    }
 
 /** 一次运行对外抛出的事件；agentId 区分主管（'lead'）与成员。 */
 export type AgentEvent =

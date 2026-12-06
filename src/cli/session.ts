@@ -14,7 +14,7 @@ import { renderPrompt } from '../prompt/loader.js'
 import { createMemoryTools, type MemoryService } from '../memory/index.js'
 import { TeamHost, type TeamChannelState } from '../team/host.js'
 import { LEAD_TOOL_LIMITS } from '../team/orchestrator.js'
-import { TeamStore } from '../team/store.js'
+import { TeamStore, type TeamRunReplay } from '../team/store.js'
 import type { TeamProvider } from '../team/types.js'
 import { loadBuiltin, type LoadedBuiltin } from '../tools/index.js'
 import {
@@ -99,6 +99,7 @@ export class CliSession {
   private pendingPermissionNotice: string | undefined
   private closed = false
   private teamMode = false
+  private historyStore: TeamStore | undefined
 
   constructor(
     private readonly defaultDirectory: string,
@@ -189,6 +190,12 @@ export class CliSession {
   teamChannel(): TeamChannelState {
     if (!this.team || !this.teamMode) return { active: false, roles: [], messages: [] }
     return this.team.channel()
+  }
+
+  /** 一个会话下的团队运行回放：成员、轨迹、评价与频道消息。与当前是否在多 Agent 模式无关。 */
+  teamHistory(conversationId: string): TeamRunReplay[] {
+    this.historyStore ??= new TeamStore(this.options.memory.store)
+    return this.historyStore.replayForConversation(conversationId)
   }
 
   /** 进入或退出多 Agent 模式；不带参数时在两者间切换。切换会重建主管的 Agent，对话历史保留。 */
@@ -292,11 +299,6 @@ async function buildAgent(
   ]
     .filter((part): part is string => Boolean(part?.trim()))
     .join('\n')
-  // 成员模型列表每次运行现取：设置里新增或删除档案后，下一次任务就能用上
-  const teamGuide = teamProvider
-    ? (): string => renderPrompt('init/team-lead', { models: teamProvider.models().join('、') || '（无）' })
-    : undefined
-
   let team: TeamHost | undefined
   if (teamProvider) {
     team = new TeamHost({
@@ -310,6 +312,8 @@ async function buildAgent(
     })
     for (const tool of team.leadTools()) registry.register(tool)
   }
+  // 可用模型与履历每次运行现取：设置里新增或删除档案、新写了评价后，下一次任务就能用上
+  const teamGuide = team ? (): string => (team as TeamHost).leadGuide() : undefined
 
   const agent = new Agent({
     memory: options.memory,

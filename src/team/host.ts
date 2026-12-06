@@ -3,8 +3,10 @@ import { ToolError } from '../tools/tool_calling/errors.js'
 import { ToolExecutor } from '../tools/tool_calling/executor.js'
 import type { ToolDefinition } from '../tools/tool_calling/types.js'
 import type { WriteLock } from '../tools/tool_calling/write_lock.js'
-import { DEFAULT_TEAM_TOKEN_BUDGET, TeamOrchestrator } from './orchestrator.js'
-import type { TeamStore } from './store.js'
+import { renderPrompt } from '../prompt/loader.js'
+import { describeModels, describeRecords } from './guide.js'
+import { DEFAULT_TEAM_TOKEN_BUDGET, DEFAULT_TEAM_WALL_CLOCK_MS, TeamOrchestrator } from './orchestrator.js'
+import type { TeamRunReplay, TeamStore } from './store.js'
 import { createLeadTools, grantableToolNames } from './tools.js'
 import type { TeamProvider } from './types.js'
 
@@ -18,6 +20,7 @@ export interface TeamHostOptions {
   /** 成员的固定系统提示（工作区、权限、可用技能），不含团队规则。 */
   workerSystem: string
   totalTokenBudget?: number
+  totalWallClockMs?: number
 }
 
 export interface TeamRunHandle {
@@ -66,6 +69,23 @@ export class TeamHost {
     }
   }
 
+  /**
+   * 主管的团队提示：可用模型（档位、擅长、单价）与履历汇总。
+   * 每次运行现取，设置里改了档案或新写了评价，下一次任务就能用上。
+   */
+  leadGuide(): string {
+    const provider = this.options.team
+    return renderPrompt('init/team-lead', {
+      models: describeModels(provider.modelInfos(), provider.models()),
+      records: describeRecords(this.options.store.modelRecords())
+    })
+  }
+
+  /** 一个会话下的团队运行回放（成员、轨迹、评价、频道消息），供只读回看。 */
+  replay(conversationId: string): TeamRunReplay[] {
+    return this.options.store.replayForConversation(conversationId)
+  }
+
   /** 注册到主管工具表的团队工具；没有进行中的运行时给出明确错误。 */
   leadTools(): ToolDefinition[] {
     const require = (): TeamOrchestrator => {
@@ -79,7 +99,9 @@ export class TeamHost {
       sendMessage: (to, content) => require().sendMessage(to, content),
       cancel: (agentId, reason) => require().cancel(agentId, reason),
       inspect: (agentId, steps, context) => require().inspect(agentId, steps, context),
-      intervene: (input, context) => require().intervene(input, context)
+      intervene: (input, context) => require().intervene(input, context),
+      review: (input, context) => require().review(input, context),
+      requestReview: (input, context) => require().requestReview(input, context)
     }, grantableToolNames(this.options.workerTools))
   }
 
@@ -92,7 +114,8 @@ export class TeamHost {
       createExecutor: (registry) => new ToolExecutor(registry, { writeLock: this.options.writeLock }),
       team: this.options.team,
       workerSystem: this.options.workerSystem,
-      totalTokenBudget: this.options.totalTokenBudget ?? DEFAULT_TEAM_TOKEN_BUDGET
+      totalTokenBudget: this.options.totalTokenBudget ?? DEFAULT_TEAM_TOKEN_BUDGET,
+      totalWallClockMs: this.options.totalWallClockMs ?? DEFAULT_TEAM_WALL_CLOCK_MS
     }, emit)
     team.begin(task)
     this.current = team
