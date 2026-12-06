@@ -196,7 +196,31 @@ export async function runRepl(options: ReplOptions): Promise<void> {
         closeText()
         output.write(`工具: ${text}\n`)
       }
+      // 团队事件的成员名：CLI 先只做最简展示，按「[成员名]」前缀区分
+      const roles = new Map<string, string>()
+      const writeMember = (agentId: string, text: string): void => {
+        closeText()
+        output.write(`[${roles.get(agentId) ?? agentId}] ${text}\n`)
+      }
       const onEvent = (event: AgentEvent): void => {
+        if (event.type === 'agent_spawned') {
+          roles.set(event.agentId, event.role)
+          writeMember(event.agentId, `已派活（${event.model}）`)
+          return
+        }
+        if (event.type === 'agent_status') {
+          if (event.status === 'done' || event.status === 'blocked' || event.status === 'failed' || event.status === 'cancelled') {
+            writeMember(event.agentId, `结束：${event.status}`)
+          }
+          return
+        }
+        if (event.type === 'team_message') {
+          const { from, kind, content } = event.message
+          if (from !== 'lead' && (kind === 'report' || kind === 'ask')) {
+            writeMember(from, `${kind === 'report' ? '交付' : '求助'}：${content}`)
+          }
+          return
+        }
         if (event.type === 'thinking_delta') return
         if (event.type === 'context_compacting') {
           writeTool('上下文接近上限，正在压缩较早的对话…')
@@ -207,6 +231,10 @@ export async function runRepl(options: ReplOptions): Promise<void> {
           return
         }
         if (event.type === 'text_delta') {
+          if (event.agentId !== 'lead') {
+            writeMember(event.agentId, event.text.trim())
+            return
+          }
           if (!textOpen) {
             output.write('助手: ')
             textOpen = true
@@ -217,11 +245,19 @@ export async function runRepl(options: ReplOptions): Promise<void> {
         if (event.type === 'llm_speed') return
         if (event.type === 'tool_call') {
           toolNames.set(event.call.id, event.call.name)
+          if (event.agentId !== 'lead') {
+            writeMember(event.agentId, `工具 ${event.call.name} 开始`)
+            return
+          }
           writeTool(`${event.call.name} 开始`)
           return
         }
         if (event.type !== 'tool_result') return
         const name = toolNames.get(event.toolUseId) ?? event.toolUseId
+        if (event.agentId !== 'lead') {
+          writeMember(event.agentId, `工具 ${name} ${event.result.ok ? '成功' : '失败'}`)
+          return
+        }
         writeTool(`${name} ${event.result.ok ? '成功' : '失败'}`)
       }
 
