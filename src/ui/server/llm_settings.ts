@@ -151,6 +151,27 @@ export function toView(settings: LlmSettings | null, source: LlmSettingsView['so
   }
 }
 
+/** 读取本机保存的单模型配置；文件不存在或格式无效时返回 null。 */
+export async function readSettingsFile(
+  path: string = DEFAULT_LLM_SETTINGS_PATH,
+  onWarning?: (message: string) => void
+): Promise<LlmSettings | null> {
+  let raw: string
+  try {
+    raw = await readFile(path, 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    onWarning?.('无法读取模型配置文件，已忽略')
+    return null
+  }
+  try {
+    return parseSettingsUpdate(JSON.parse(raw) as Record<string, unknown>, null)
+  } catch {
+    onWarning?.('模型配置文件格式无效，已忽略')
+    return null
+  }
+}
+
 /** 持久化到本机 JSON 并在运行期热切换 LLM 客户端。 */
 export class LlmConfig {
   private settings: LlmSettings | null = null
@@ -211,21 +232,8 @@ export class LlmConfig {
     return this.view()
   }
 
-  private async readFile(onWarning?: (message: string) => void): Promise<LlmSettings | null> {
-    let raw: string
-    try {
-      raw = await readFile(this.path, 'utf8')
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
-      onWarning?.('无法读取模型配置文件，已忽略')
-      return null
-    }
-    try {
-      return parseSettingsUpdate(JSON.parse(raw) as Record<string, unknown>, null)
-    } catch {
-      onWarning?.('模型配置文件格式无效，已忽略')
-      return null
-    }
+  private readFile(onWarning?: (message: string) => void): Promise<LlmSettings | null> {
+    return readSettingsFile(this.path, onWarning)
   }
 
   private async writeFile(settings: LlmSettings): Promise<void> {
