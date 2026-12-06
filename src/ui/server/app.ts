@@ -631,7 +631,20 @@ async function runAgent(options: RunAgentOptions): Promise<void> {
         options.publish('agent_status', {
           agentId: event.agentId,
           status: event.status,
-          usage: event.usage
+          usage: event.usage,
+          ...(event.model ? { model: event.model } : {})
+        })
+        break
+      case 'stall_alert':
+        options.publish('stall_alert', { agentId: event.agentId, role: event.role, reasons: event.reasons })
+        break
+      case 'intervention':
+        options.publish('intervention', {
+          agentId: event.agentId,
+          role: event.role,
+          mode: event.mode,
+          summary: event.summary,
+          ...(event.model ? { model: event.model } : {})
         })
         break
       case 'team_message':

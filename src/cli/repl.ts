@@ -250,6 +250,14 @@ export async function runRepl(options: ReplOptions): Promise<void> {
           }
           return
         }
+        if (event.type === 'stall_alert') {
+          writeMember(event.agentId, `疑似卡住：${event.reasons.join('；')}`)
+          return
+        }
+        if (event.type === 'intervention') {
+          writeMember(event.agentId, `主管介入（${event.mode}）：${event.summary}`)
+          return
+        }
         if (event.type === 'team_message') {
           const { from, kind, content, to } = event.message
           if (kind === 'report' || kind === 'ask') {
