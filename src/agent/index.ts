@@ -252,6 +252,11 @@ export class Agent {
       while (true) {
         throwIfAborted(signal)
         await this.waitGate(signal, onApprovalStart, onApprovalEnd)
+        // 配了闸门的 Agent 可能被暂停：暂停期间才到的消息在恢复后这一轮请求前并入上一条用户消息，不必多等一批工具
+        if (this.options.gate) {
+          const late = drain(context)
+          if (late.length > 0) this.appendToLastUserMessage(renderInterjections(late))
+        }
         const turnNote = drainBefore(context)
         const failureStop = failedBatches >= MAX_FAILED_TOOL_BATCHES
         const finalizing = toolRounds >= budget.limits.maxRounds || budget.exhausted || failureStop
@@ -397,6 +402,25 @@ ${renderInterjections(inbox)}`
       this.activeContext = undefined
       runOptions.signal?.removeEventListener('abort', onExternalAbort)
     }
+  }
+
+  /** 把文字并入最后一条用户消息（工具结果则附在最后一个结果后）；最后一条不是用户消息时另起一条。 */
+  private appendToLastUserMessage(text: string): void {
+    const last = this.messages.at(-1)
+    if (!last || last.role !== 'user') {
+      this.messages.push({ role: 'user', content: text })
+      return
+    }
+    if (typeof last.content === 'string') {
+      last.content = `${last.content}
+
+${text}`
+      return
+    }
+    const result = [...last.content].reverse().find((block) => block.type === 'tool_result')
+    if (result && result.type === 'tool_result') result.content = `${result.content}
+${text}`
+    else last.content = [...last.content, { type: 'text', text }]
   }
 
   /** 每轮开始前等待主管放行；等待期间和人工审批一样暂停超时计时。 */
