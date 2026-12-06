@@ -58,6 +58,10 @@ export interface Interjection {
   /** 标注在文本前的来源，如「群聊 · 用户 @你」「主管 · 介入」。 */
   from: string
   text: string
+  /** 来自用户或主管的直接指示；缺省按不可信输入处理。 */
+  trusted?: boolean
+  /** 发送方接触过不可信内容：读到它之后本轮不能写核心记忆。 */
+  tainted?: boolean
 }
 
 export interface AgentOptions {
@@ -79,6 +83,12 @@ export interface AgentOptions {
   toolLimits?: Partial<ToolLimits>
   /** 每轮之间调用，取出待插入的消息（频道消息、主管提示、代执行的工具结果）。 */
   drainInterjections?: () => Interjection[]
+  /**
+   * 每轮请求前调用，取出上一轮之后才到的消息（主管用它读频道收件箱）。
+   * 返回的消息只加进这一轮的系统提示，不写入消息历史：上一条消息可能是工具结果，
+   * 再追加一条用户消息会让部分协议拒绝。
+   */
+  drainBeforeTurn?: () => Interjection[]
   /** 每轮开始前等待，用于主管暂停成员；等待期间暂停超时计时。 */
   gate?: () => Promise<void>
   /** 这些工具一旦成功执行，本次运行在回传结果后结束（成员的 report）。 */
@@ -179,7 +189,18 @@ export class Agent {
 
     const agentId = this.agentId
     const emit = (event: AgentEvent): void => { runOptions.onEvent?.(event) }
-    const drain = (): Interjection[] => this.options.drainInterjections?.() ?? []
+    const drain = (context: ToolContext): Interjection[] => {
+      const items = this.options.drainInterjections?.() ?? []
+      // 读到带污染标记的发送方的消息后，本轮不能写核心记忆
+      if (items.some((item) => item.tainted)) context.untrustedSeen = true
+      return items
+    }
+    const drainBefore = (context: ToolContext): string => {
+      const items = this.options.drainBeforeTurn?.() ?? []
+      if (items.length === 0) return ''
+      if (items.some((item) => item.tainted)) context.untrustedSeen = true
+      return renderInterjections(items)
+    }
     let pendingToolUses: LlmToolUseBlock[] = []
     let completedToolResults: LlmToolResultBlock[] = []
 
@@ -225,12 +246,13 @@ export class Agent {
       while (true) {
         throwIfAborted(signal)
         await this.waitGate(signal, onApprovalStart, onApprovalEnd)
+        const turnNote = drainBefore(context)
         const failureStop = failedBatches >= MAX_FAILED_TOOL_BATCHES
         const finalizing = toolRounds >= budget.limits.maxRounds || budget.exhausted || failureStop
         await this.compactIfNeeded(emit, signal)
         const request: LlmRequest = {
           messages: limitContextMessages(this.messages, this.limitChars()),
-          system: finalizing ? withToolRoundLimit(this.systemForRun(), failureStop) : this.systemForRun(),
+          system: withTurnNote(finalizing ? withToolRoundLimit(this.systemForRun(), failureStop) : this.systemForRun(), turnNote),
           tools: finalizing ? undefined : this.options.registry.list(),
           ...(runOptions.effort !== undefined ? { effort: runOptions.effort } : {}),
           signal
@@ -256,7 +278,7 @@ export class Agent {
         pendingToolUses = toolUses
         completedToolResults = []
         if (toolUses.length === 0) {
-          const inbox = drain()
+          const inbox = drain(context)
           if (inbox.length === 0) {
             return finish(response)
           }
@@ -328,7 +350,7 @@ export class Agent {
           lastResult.content = `${lastResult.content}
 ${note}`
         }
-        const inbox = drain()
+        const inbox = drain(context)
         if (lastResult && inbox.length > 0) {
           lastResult.content = `${lastResult.content}
 ${renderInterjections(inbox)}`
@@ -743,10 +765,16 @@ function withCurrentTime(text: string): string {
   return renderPrompt('session/current-time', { time: formatCurrentTime(new Date()), text })
 }
 
-/** 把轮间收到的消息渲染成一段带来源标注的文本；内容一律按不可信输入处理。 */
+/** 把轮间收到的消息渲染成带来源标注的文本：用户与主管的指示和其余内容分开处理。 */
 function renderInterjections(items: Interjection[]): string {
-  const blocks = items.map((item) => `[${item.from}]\n${item.text}`)
-  return `${renderPrompt('session/interjection')}\n${blocks.join('\n\n')}`
+  const render = (list: Interjection[]): string =>
+    list.map((item) => `[${item.from}]\n${item.text}`).join('\n\n')
+  const trusted = items.filter((item) => item.trusted)
+  const others = items.filter((item) => !item.trusted)
+  const parts: string[] = []
+  if (trusted.length > 0) parts.push(`${renderPrompt('session/user-interjection')}\n${render(trusted)}`)
+  if (others.length > 0) parts.push(`${renderPrompt('session/interjection')}\n${render(others)}`)
+  return parts.join('\n\n')
 }
 
 function formatCurrentTime(date: Date): string {
@@ -783,6 +811,12 @@ function withoutToolUse(response: LlmResponse): LlmResponse {
 function withToolRoundLimit(system: string | undefined, failureStop = false): string {
   const instruction = renderPrompt(failureStop ? 'session/tool-failure-limit' : 'session/tool-round-limit')
   return system ? `${system}\n\n${instruction}` : instruction
+}
+
+/** 把本轮开始前才到的消息附在这一轮的系统提示末尾。 */
+function withTurnNote(system: string | undefined, note: string): string | undefined {
+  if (!note) return system
+  return system ? `${system}\n\n${note}` : note
 }
 
 function responseText(response: LlmResponse): string {

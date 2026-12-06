@@ -60,6 +60,15 @@ export interface ReportInput {
 export interface WorkerToolHandlers {
   report(input: ReportInput, context: ToolContext): void
   askLead(question: string, context: ToolContext): Promise<string>
+  sendMessage(to: string | undefined, content: string, context: ToolContext): WorkerMessageResult
+}
+
+export interface WorkerMessageResult {
+  delivered: boolean
+  /** 内容是 pass：表示与自己无关，没有进入频道。 */
+  passed?: boolean
+  /** 实际发给谁：'all'、'lead' 或成员 id。 */
+  to?: string
 }
 
 /** 主管专用工具：派活、等待事件、私聊成员、终止成员。 */
@@ -115,7 +124,7 @@ export function createLeadTools(handlers: LeadToolHandlers, workerToolNames: str
     },
     {
       name: 'send_message',
-      description: '给一个成员发消息。成员正在 ask_lead 里等你回复时，这条消息就是它的答复；否则成员会在下一轮工具结果后看到。',
+      description: '给成员发消息。to 填成员 id：只有它能看到；成员正在 ask_lead 里等你回复时，这条消息就是它的答复，否则成员会在下一轮工具结果后看到。to 填 all：发给所有成员，每个成员会回应一次。',
       parameters: {
         type: 'object',
         properties: {
@@ -194,6 +203,30 @@ export function createWorkerTools(handlers: WorkerToolHandlers): ToolDefinition[
         const reply = await handlers.askLead(question, context)
         if (!reply.trim()) throw new ToolError('invalid_args', '主管回复为空')
         return { reply }
+      }
+    },
+    {
+      name: 'send_message',
+      description: [
+        '在频道发言或私聊。',
+        'to 省略或填 all：发给所有人。只有在你收到广播（用户或主管发来、没有点名你的消息）或被用户直接 @ 时才能这样回复，每条消息只能回复一次；内容填 pass 表示与你无关，不进入频道。',
+        'to 填 lead 或成员 id：私聊，只有对方能看到。'
+      ].join('\n'),
+      parameters: {
+        type: 'object',
+        properties: {
+          to: { type: 'string', maxLength: 60 },
+          content: { type: 'string', minLength: 1, maxLength: 10000 }
+        },
+        required: ['content'],
+        additionalProperties: false
+      },
+      effect: 'read',
+      // 对不同的广播各回复一次（哪怕都是 pass）是正常流程
+      repeatable: true,
+      handler: async (args, context) => {
+        const { to, content } = args as { to?: string; content: string }
+        return handlers.sendMessage(to, content, context)
       }
     }
   ]

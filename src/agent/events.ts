@@ -4,17 +4,21 @@ export type WorkerStatus = 'queued' | 'running' | 'waiting' | 'done' | 'blocked'
 
 export type TeamMessageKind = 'task' | 'report' | 'ask' | 'chat' | 'system'
 
-/** 频道消息：from 为 'lead' 或成员 id，to 为成员 id。 */
+/** 频道消息：from 为 'user'、'lead' 或成员 id；to 为 'all' 或接收方 id 的数组（成员 id，或 'lead'）。 */
 export interface TeamMessage {
   id: string
   teamRunId: string
   from: string
-  to: string
+  to: 'all' | string[]
   kind: TeamMessageKind
   content: string
   /** 发送方发送时是否已接触不可信内容。 */
   tainted: boolean
   createdAt: number
+  /** 成员回应的是哪条消息。 */
+  replyTo?: string
+  /** 私聊：只投递给一个接收方，主管和用户可查看，其它成员看不到。 */
+  private?: boolean
 }
 
 /** 团队事件：编排器在主管运行期间抛出，与 Agent 自身事件走同一个回调。 */

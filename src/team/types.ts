@@ -14,6 +14,18 @@ export type LeadEvent =
       tainted: boolean
     }
   | { type: 'ask_lead'; agentId: string; role: string; question: string; tainted: boolean }
+  /** 成员在频道发言或私聊主管。 */
+  | {
+      type: 'worker_message'
+      agentId: string
+      role: string
+      content: string
+      to: 'all' | string[]
+      roles: string[]
+      tainted: boolean
+    }
+  /** 用户在运行中发到频道的消息：@ 到的成员已直接收到并抄送主管，没有 @ 的发给所有人。 */
+  | { type: 'user_message'; content: string; to: 'all' | string[]; roles: string[] }
   | { type: 'failed'; agentId: string; role: string; error: string }
   | { type: 'cancelled'; agentId: string; role: string; reason: string }
   | { type: 'budget'; reason: string }

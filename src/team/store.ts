@@ -116,18 +116,42 @@ export class TeamStore {
 
   addMessage(message: TeamMessage): void {
     this.db.prepare(`
-      INSERT INTO team_messages (id, team_run_id, sender, recipient, kind, content, tainted, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO team_messages (id, team_run_id, sender, recipient, kind, content, tainted, reply_to, private, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       message.id,
       message.teamRunId,
       message.from,
-      message.to,
+      // 接收方：'all' 或 id 数组
+      JSON.stringify(message.to),
       message.kind,
       message.content,
       message.tainted ? 1 : 0,
+      message.replyTo ?? null,
+      message.private ? 1 : 0,
       message.createdAt
     )
+  }
+
+  /** 一次团队运行的全部频道消息，按时间顺序。 */
+  listMessages(teamRunId: string): TeamMessage[] {
+    return this.db.prepare('SELECT * FROM team_messages WHERE team_run_id = ? ORDER BY created_at, rowid')
+      .all(teamRunId)
+      .map((row) => {
+        const value = row as Record<string, unknown>
+        return {
+          id: value.id as string,
+          teamRunId: value.team_run_id as string,
+          from: value.sender as string,
+          to: JSON.parse(value.recipient as string) as TeamMessage['to'],
+          kind: value.kind as TeamMessage['kind'],
+          content: value.content as string,
+          tainted: value.tainted === 1,
+          createdAt: value.created_at as number,
+          ...(value.reply_to ? { replyTo: value.reply_to as string } : {}),
+          ...(value.private === 1 ? { private: true } : {})
+        }
+      })
   }
 
   /** 成员轨迹的一步；内容超长时截断，只留排查所需的部分。 */
@@ -195,5 +219,11 @@ export class TeamStore {
       CREATE INDEX IF NOT EXISTS team_runs_conversation
         ON team_runs(conversation_id);
     `)
+
+    // 已有库里的 team_messages 是旧结构：补上频道需要的两列
+    const columns = this.db.prepare('PRAGMA table_info(team_messages)').all() as Array<{ name: string }>
+    const names = new Set(columns.map((column) => column.name))
+    if (!names.has('reply_to')) this.db.exec('ALTER TABLE team_messages ADD COLUMN reply_to TEXT')
+    if (!names.has('private')) this.db.exec('ALTER TABLE team_messages ADD COLUMN private INTEGER NOT NULL DEFAULT 0')
   }
 }
