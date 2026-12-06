@@ -6,6 +6,7 @@ import type {
   ToolExecutorOptions,
   ToolResult
 } from './types.js'
+import { WriteLock } from './write_lock.js'
 
 const DEFAULT_TIMEOUT_MS = 10_000
 const DEFAULT_MAX_RESULT_CHARS = 16_000
@@ -13,8 +14,7 @@ const DEFAULT_MAX_RESULT_CHARS = 16_000
 export class ToolExecutor {
   private readonly timeoutMs: number
   private readonly maxResultChars: number
-  private serialTail: Promise<void> = Promise.resolve()
-  private writeQueueFailed = false
+  private readonly writeLock: WriteLock
 
   constructor(
     private readonly registry: ToolRegistry,
@@ -22,6 +22,7 @@ export class ToolExecutor {
   ) {
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
     this.maxResultChars = options.maxResultChars ?? DEFAULT_MAX_RESULT_CHARS
+    this.writeLock = options.writeLock ?? new WriteLock()
   }
 
   async execute(call: ToolCall, context: ToolContext): Promise<ToolResult> {
@@ -42,7 +43,7 @@ export class ToolExecutor {
     if (tool.definition.effect === 'read') {
       return this.run(tool, call, context)
     }
-    if (this.writeQueueFailed) {
+    if (this.writeLock.failed) {
       return writeQueueFailure()
     }
 
@@ -91,31 +92,30 @@ export class ToolExecutor {
     return results
   }
 
-  private runSerial(
+  private async runSerial(
     tool: RegisteredTool,
     call: ToolCall,
     context: ToolContext
   ): Promise<ToolResult> {
-    const previous = this.serialTail
-    let release = (): void => undefined
-    this.serialTail = new Promise<void>((resolve) => {
-      release = resolve
-    })
+    const release = await this.writeLock.acquire()
 
-    return previous.then(() => {
-      if (this.writeQueueFailed) {
-        release()
-        return writeQueueFailure()
-      }
+    if (this.writeLock.failed) {
+      release()
+      return writeQueueFailure()
+    }
+    // 排队等锁期间运行已被取消：这个写操作还没开始，不应再执行
+    if (context.signal?.aborted) {
+      release()
+      return failure(new ToolError('internal', '工具调用已取消，未执行', false))
+    }
 
-      const pending = Promise.resolve().then(() =>
-        tool.definition.handler(call.arguments, context)
-      )
-      pending.then(release, release)
-      return this.waitForResult(pending, tool, context, () => {
-        this.writeQueueFailed = true
-        release()
-      })
+    const pending = Promise.resolve().then(() =>
+      tool.definition.handler(call.arguments, context)
+    )
+    pending.then(release, release)
+    return this.waitForResult(pending, tool, context, () => {
+      this.writeLock.markFailed()
+      release()
     })
   }
 

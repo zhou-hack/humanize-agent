@@ -15,6 +15,7 @@ export {
 export { ToolError } from './errors.js'
 export { ToolExecutor } from './executor.js'
 export { ToolRegistry } from './registry.js'
+export { WriteLock } from './write_lock.js'
 export {
   createCommandTools,
   createLlmCommandJudge,
