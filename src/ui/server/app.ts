@@ -39,8 +39,9 @@ export interface UiRuntimeOptions {
   ) => Promise<UiSession>
   model?: string
   /** 提供后启用模型设置接口；设置作用于主管档案，并以其模型名作为 state.model。 */
-  llmProfiles?: Pick<LlmProfiles, 'leadView' | 'updateLead'> & Partial<Pick<LlmProfiles, 'probe'>>
-  /** 主管档案保存后调用：把新的主管客户端装到运行期客户端上。 */
+  llmProfiles?: Pick<LlmProfiles, 'leadView' | 'updateLead' | 'view' | 'update'>
+    & Partial<Pick<LlmProfiles, 'probe'>>
+  /** 模型设置保存后调用：把新的主管客户端装到运行期客户端上。 */
   onLeadSaved?: () => void
   searchConfig?: Pick<SearchConfig, 'view' | 'update'>
   staticRoot?: string
@@ -239,6 +240,26 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
           const body = await readJson(request)
           try {
             sendJson(response, 200, await options.searchConfig.update(body))
+          } catch (error) {
+            if (error instanceof SettingsError) throw new HttpError(400, error.message)
+            throw error
+          }
+          return
+        }
+      }
+      // 团队设置：模型档案列表（不含 Key）、主管档案与并发上限
+      if (url.pathname === '/api/settings/team' && options.llmProfiles) {
+        if (request.method === 'GET') {
+          sendJson(response, 200, options.llmProfiles.view())
+          return
+        }
+        if (request.method === 'PUT') {
+          if (active || runStarting) throw new HttpError(409, '任务运行期间不能修改模型配置')
+          const body = await readJson(request)
+          try {
+            const view = await options.llmProfiles.update(body)
+            options.onLeadSaved?.()
+            sendJson(response, 200, view)
           } catch (error) {
             if (error instanceof SettingsError) throw new HttpError(400, error.message)
             throw error
