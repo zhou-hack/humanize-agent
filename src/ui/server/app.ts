@@ -21,12 +21,14 @@ import type {
 import { normalizeAnswers } from '../../tools/tool_calling/index.js'
 import type { LlmProfiles } from './llm_profiles.js'
 import { SettingsError } from './llm_settings.js'
+import { availableLogos, DEFAULT_LOGO_DIRECTORY, matchLogo } from './model_logos.js'
 import type { SearchConfig } from './search_settings.js'
 import { FolderDialogUnavailableError, pickFolder } from './folder_dialog.js'
 
 const DEFAULT_STATIC_ROOT = fileURLToPath(new URL('../web/', import.meta.url))
 const MAX_BODY_BYTES = 64 * 1024
 const EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
+const LOGO_FILE = /^\/api\/model-logos\/([a-z0-9-]+)\.png$/
 
 type UiSession = Pick<CliSession, 'run' | 'snapshot' | 'cd' | 'setPermission' | 'close'>
   & Partial<Pick<CliSession, 'resetContext' | 'setTeamMode'>>
@@ -45,6 +47,8 @@ export interface UiRuntimeOptions {
   onLeadSaved?: () => void
   searchConfig?: Pick<SearchConfig, 'view' | 'update'>
   staticRoot?: string
+  /** 模型品牌 logo 所在目录；缺省为 `src/data/llm-logos`。 */
+  logoDirectory?: string
 }
 
 export interface UiRuntime {
@@ -111,6 +115,8 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
   }
   const session = await options.createSession(requestApproval, askUser)
   const staticRoot = options.staticRoot ?? DEFAULT_STATIC_ROOT
+  const logoDirectory = options.logoDirectory ?? DEFAULT_LOGO_DIRECTORY
+  const logos = await availableLogos(logoDirectory)
 
   // 会话按最近一次运行所在的工作区归类，供侧栏分组。
   const recordWorkspace = (): void => {
@@ -126,6 +132,8 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
   const state = (): Record<string, unknown> => ({
     ...session.snapshot(),
     model: options.llmProfiles?.leadView().model || options.model || null,
+    // 主管模型的品牌 logo，前端用来给回复加头像；未配置模型时为 null
+    logo: options.llmProfiles ? resolveLogo(options.llmProfiles.leadView().model, logos) : null,
     conversation_id: options.memory.currentConversationId,
     running: active !== undefined || runStarting,
     active_run: active ? { text: active.text, base_messages: active.baseMessages } : null
@@ -285,6 +293,39 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
           }
           return
         }
+      }
+      if (url.pathname === '/api/model-logo' && request.method === 'GET') {
+        const model = url.searchParams.get('model') ?? ''
+        if (model.length > 200) throw new HttpError(400, 'model 参数过长')
+        sendJson(response, 200, resolveLogo(model, await availableLogos(logoDirectory)))
+        return
+      }
+      const logoMatch = LOGO_FILE.exec(url.pathname)
+      if (logoMatch && (request.method === 'GET' || request.method === 'HEAD')) {
+        // 文件名只允许小写字母、数字和连字符；路径固定在 logo 目录内
+        const file = path.join(logoDirectory, `${logoMatch[1] as string}.png`)
+        const relation = path.relative(logoDirectory, file)
+        if (relation.startsWith('..') || path.isAbsolute(relation)) {
+          throw new HttpError(403, '资源路径越界')
+        }
+        let info
+        try {
+          info = await stat(file)
+        } catch {
+          throw new HttpError(404, 'logo 不存在')
+        }
+        if (!info.isFile()) throw new HttpError(404, 'logo 不存在')
+        response.writeHead(200, {
+          'Content-Type': 'image/png',
+          'Content-Length': info.size,
+          'Cache-Control': 'public, max-age=86400'
+        })
+        if (request.method === 'HEAD') {
+          response.end()
+        } else {
+          createReadStream(file).pipe(response)
+        }
+        return
       }
       if (url.pathname === '/api/directories' && request.method === 'GET') {
         const current = session.snapshot().workspace.current_directory
@@ -653,6 +694,16 @@ async function listDirectories(input: string, current: string): Promise<Record<s
 
 function isPrivateDirectory(name: string): boolean {
   return new Set(['.git', '.ssh', '.aws', '.gnupg']).has(name.toLowerCase())
+}
+
+/** 模型名 → 品牌 logo；本机没有对应文件时只给品牌名、不给地址。 */
+function resolveLogo(model: string, present: Set<string>): { brand: string | null; url: string | null } {
+  const logo = matchLogo(model)
+  if (!logo) return { brand: null, url: null }
+  return {
+    brand: logo.brand,
+    url: present.has(logo.file) ? `/api/model-logos/${logo.file}.png` : null
+  }
 }
 
 function historyConversation(conversation: Conversation): Record<string, unknown> {

@@ -40,5 +40,7 @@ src/data/llm-settings.json
 src/data/llm-settings.json.tmp
 src/data/llm-profiles.json
 src/data/llm-profiles.json.tmp
+# 模型品牌 logo：商标归各权利人所有，只在本机使用，不入库
+src/data/llm-logos/
 src/data/search-settings.json
 src/data/search-settings.json.tmp
