@@ -272,6 +272,26 @@ export function useAgentRun() {
         const member = ensureAgent(ev.agentId)
         member.status = ev.status
         member.usage = ev.usage
+        // 被主管接管或升级后换了模型
+        if (ev.model) member.model = ev.model
+        break
+      }
+
+      case 'stall_alert': {
+        if (!isMember(ev.agentId)) break
+        const member = ensureAgent(ev.agentId)
+        const text = `疑似卡住：${ev.reasons.join('；')}`
+        member.timeline.push({ id: uid(), kind: 'alert', text })
+        msgs.value.push({ id: uid(), kind: 'system', text: `成员「${member.role}」${text}` })
+        break
+      }
+
+      case 'intervention': {
+        if (!isMember(ev.agentId)) break
+        const member = ensureAgent(ev.agentId)
+        const text = `[${INTERVENE_MODE[ev.mode] ?? ev.mode}] ${ev.summary}`
+        member.timeline.push({ id: uid(), kind: 'intervention', text })
+        msgs.value.push({ id: uid(), kind: 'system', text: `主管介入成员「${member.role}」：${text}` })
         break
       }
 
@@ -663,6 +683,11 @@ export function useAgentRun() {
 function formatOutput(value) {
   if (typeof value === 'string') return value
   return JSON.stringify(value, null, 2)
+}
+
+const INTERVENE_MODE = {
+  hint: '提示', tool: '代执行', pause: '暂停', resume: '恢复',
+  takeover: '接管', escalate: '升级', replace: '替换'
 }
 
 function clip(text, max) {

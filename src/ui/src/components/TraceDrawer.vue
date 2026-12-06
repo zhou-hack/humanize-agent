@@ -17,7 +17,7 @@ const props = defineProps({
 const emit = defineEmits(['close'])
 
 const STATUS = {
-  queued: '排队中', running: '运行中', waiting: '等主管回复',
+  queued: '排队中', running: '运行中', waiting: '等主管回复', paused: '已暂停',
   done: '已交付', blocked: '卡住', cancelled: '已终止', failed: '失败'
 }
 const KIND = { task: '任务', report: '交付', ask: '求助', chat: '', system: '系统' }
@@ -110,6 +110,8 @@ watch(tabs, (list) => {
             <div class="think-body">{{ entry.text }}</div>
           </details>
           <div v-else-if="entry.kind === 'text'" class="ttext">{{ entry.text }}</div>
+          <div v-else-if="entry.kind === 'alert'" class="tnote tnote-alert" role="status">⚠ {{ entry.text }}</div>
+          <div v-else-if="entry.kind === 'intervention'" class="tnote tnote-lead" role="status">主管介入 {{ entry.text }}</div>
           <TraceStep v-else :step="entry.step" />
         </template>
       </div>
