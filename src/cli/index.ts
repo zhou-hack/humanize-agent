@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { loadEnvFile } from 'node:process'
-import { createAnthropicClient, createOpenAIClient } from '../llm/index.js'
+import { createAnthropicClient, createOpenAIClient, withModel } from '../llm/index.js'
 import type { LlmClient } from '../llm/types.js'
 import { MemoryService } from '../memory/index.js'
+import type { TeamProvider } from '../team/types.js'
 import { createLlmCommandJudge } from '../tools/tool_calling/index.js'
 import { runRepl } from './repl.js'
 import { createCliSession } from './session.js'
@@ -35,12 +36,21 @@ async function main(): Promise<void> {
     })
     const memoryService = memory
     const commandJudge = createLlmCommandJudge({ llm })
+    // CLI 没有模型档案：成员直接填模型名，沿用主管的协议与 Key
+    const team: TeamProvider = {
+      client: (model) => withModel(llm, model),
+      contextTokens: () => undefined,
+      models: () => [],
+      maxConcurrentWorkers: () => 3,
+      maxWorkersPerTask: () => 6
+    }
     await runRepl({
       createSession: (requestApproval, askUser) => createCliSession({
         memory: memoryService,
         llm,
         requestApproval,
         askUser,
+        team,
         commandJudge,
         system: renderPrompt('init/default-system', { platform: process.platform }),
         onBuiltinWarning: (message) => {

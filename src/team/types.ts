@@ -25,8 +25,8 @@ export type LeadEvent =
 export interface TeamProvider {
   /** 按模型名取成员客户端；模型名为空或尚未配置模型时抛错。 */
   client(model: string): LlmClient
-  /** 该模型的上下文窗口（token）。 */
-  contextTokens(model: string): number
+  /** 该模型的上下文窗口（token）；返回 undefined 时成员不做上下文压缩。 */
+  contextTokens(model: string): number | undefined
   /** 已单独配置的成员模型名。 */
   models(): string[]
   maxConcurrentWorkers(): number
