@@ -23,7 +23,14 @@ humanize-agent 是一个专注长期记忆的 Agent。核心目标不是堆砌�
 ```text
 src/
 ├── agent/                  # Agent 主循环，已完成
-│   └── index.ts            #   记忆、LLM、工具编排与上下文控制
+│   ├── index.ts            #   记忆、LLM、工具编排与上下文控制
+│   └── events.ts           #   Agent 事件与团队事件的类型定义
+├── team/                   # 多 Agent 团队，进行中
+│   ├── orchestrator.ts     #   成员生命周期、并发排队、事件分发、污染标记传递、团队预算
+│   ├── host.ts             #   会话里的团队入口：注册主管工具，每次运行开一个编排器
+│   ├── tools.ts            #   主管工具与成员工具定义
+│   ├── store.ts            #   团队表（与记忆同库）
+│   └── types.ts            #   主管事件与团队能力接口
 ├── cli/                    # 最小交互 CLI，已完成
 │   ├── index.ts            #   生产依赖组装与启动入口
 │   ├── repl.ts             #   readline 连续对话、斜杠命令与审批
@@ -35,6 +42,7 @@ src/
 │   └── server/             #   本机 Node API、Agent 编排与静态产物托管
 ├── llm/                    # LLM 适配层，已完成
 │   ├── types.ts            #   统一 LlmClient / LlmRequest / LlmResponse 协议
+│   ├── with_model.ts       #   同一客户端固定使用指定模型名（成员沿用主管客户端时用）
 │   ├── anthropic/          #   Anthropic Messages API 适配器
 │   └── openai/             #   OpenAI Responses + Chat Completions 适配器
 ├── tools/
@@ -79,10 +87,11 @@ src/
 | 记忆 `memory` | 已完成 | 三级记忆、SQLite 持久化、增量总结、表情包、8 个原生工具 |
 | 工具调用 `tool_calling` | 已完成 | 注册校验调度、10 个文件工具、三档权限命令工具、Tavily `web_search`、工作区管理 |
 | LLM 适配 `llm` | 已完成 | Anthropic、OpenAI Responses、OpenAI Chat Completions，统一协议与五档 effort 映射 |
-| Agent 主循环 `agent` | 已完成 | 串联记忆、LLM 与工具，支持 8 轮工具与 20 次调用硬限制、取消、恢复和上下文预算 |
+| Agent 主循环 `agent` | 已完成 | 串联记忆、LLM 与工具，支持 8 轮工具与 20 次调用硬限制、取消、恢复和上下文预算；事件带 `agentId`，支持成员模式、轮间插入消息与暂停门 |
 | 提示词资源 `prompt` | 已完成 | 初始化与对话注入分别集中于 `init.md`、`session.md`，独立任务使用 `task/`，构建同步到 `dist/prompt` |
+| 团队 `team` | 进行中 | P0 基础与 P1 派活已完成（按模型名派活、成员工具子集、污染标记传递、团队表）；频道、卡住检测与介入、交叉审查与履历未实现 |
 | CLI 对话入口 `cli` | 已完成 | 连续对话、流式输出、`/cd` 工作区切换、两档权限与命令审批 |
-| Web UI `ui` | 已完成 | Vue 3 + 本机 Node 服务，真实 Agent SSE、工具轨迹、审批、停止、严格归档新对话、只读历史、权限与工作区切换、安全 Markdown，生产静态托管 |
+| Web UI `ui` | 已完成 | Vue 3 + 本机 Node 服务，真实 Agent SSE、工具轨迹、审批、停止、严格归档新对话、只读历史、权限与工作区切换、安全 Markdown，生产静态托管；轨迹抽屉按成员分页签 |
 | 沙箱 `sandbox` | 暂缓 | 强隔离延后，当前命令权限不构成安全边界 |
 | 内置 MCP / Skill | 已完成 | `SKILL.md` 索引与 `read_skill`、本地 stdio MCP 发现调用、权限过滤和连接生命周期；远程 MCP 预留 |
 
@@ -102,6 +111,7 @@ src/
 ### 工具调用
 
 - 统一 `ToolDefinition` 协议，`effect: read / write / send` 决定并行与串行屏障。
+- 写操作串行由 `WriteLock` 承担：`ToolExecutor` 可注入同一把锁，多个 Agent（主管与成员）的写操作全局串行，读操作仍并行；某次写工具超时后，共用这把锁的所有执行器一起停用写队列。排队等锁期间运行被取消的写操作不再执行。`repeatable: true` 的工具（如 `wait_for`）相同参数重复调用不进入重复调用拦截。
 - 文件读取与查询：`get_workspace_directory`（`pwd`）、`list_directory`（`ls/dir`，省略 `path` 或传 `.` 读取当前目录，并返回 `workspace_root`）、`read_file`（字节分页或 inclusive 行范围）、`search_text`、`stat_path`、`find_path`。
 - 工作区写入：`edit_file`（精确替换、原子写入、乐观冲突检测）、`create_directory`（`mkdir`，父目录必须存在且不覆盖）、`move_path`（`move`，不覆盖目标且禁止移入自身）、`delete_path`（`delete`，默认删除文件或空目录，非空目录须显式 `recursive=true`）。所有源路径和目标路径都限制在当前工作区内，禁止删除根目录。
 - 命令工具三档权限：`workspace`（默认，只读白名单 `run_command`，白名单外命令经模型审核不危险才执行）、`approval`（继承 workspace 的只读白名单并直接放行，白名单外命令经模型审核不危险直接执行，危险或审核失败才需审批）、`open`（任意 shell 命令直接执行）。审批会标记常见删除、移动和重命名命令以及模型判定危险的命令为高风险并明确警告。
@@ -115,6 +125,19 @@ src/
 - 网页搜索：`web_search` 使用原生 `fetch` 调用 Tavily，支持 `query`、1–20 条结果、四档 `search_depth` 和可选 answer；配置 `TAVILY_API_KEY` 后在 `workspace/approval` 均注册，未配置则不显示。默认 30 秒超时，HTTP、网络和响应错误受控且不泄露错误正文，仅返回标题、链接、摘要等精简字段，结果标记为不可信。
 - 内置 Skill：`src/data/tools/skill/builtin/<name>/SKILL.md` 提供 frontmatter 与正文，系统只注入索引，`read_skill` 按需读取正文并标记不可信；加载校验 64 KiB、UTF-8、目录名称和链接边界。
 - 内置 MCP：`src/data/tools/mcp/builtin/servers.json` 声明本地 stdio 服务器，支持分页发现、原名调用、30 秒默认超时和 `mcp__<server>__<tool>` 命名；单服务器失败警告降级，远程 HTTP/SSE/OAuth 暂未实现。
+
+### 团队
+
+- 设计见 [docs/multi-agent.md](multi-agent.md)。主管就是现有 `Agent`（`agentId` 为 `lead`），在原有工具之上注册团队工具；单 Agent 的行为不变，没有派活的运行不产生任何团队记录。
+- 模型档案：旧的单模型配置自动成为 `id='lead'`、`tier='strong'` 的档案（首次保存设置后写入 `src/data/llm-profiles.json`）；档案文件优先于旧配置，旧配置优先于环境变量，两者都没有时从环境变量建 lead 档案。成员直接用模型名指定模型：`LlmProfiles.workerClient(model)` 先找非主管档案里同名的模型，找不到就沿用主管的客户端只换模型名；客户端按档案或模型名缓存，保存设置后全部重建。API Key 只回传末 4 位。`LlmConfig` 与 `/api/settings/llm` 保留为只作用于主管档案的兼容接口，`/api/settings/team` 读写完整档案列表和并发上限。
+- 主管工具：`delegate_task`（按模型名创建成员并分派任务，立即返回成员 id）、`wait_for`（阻塞到有成员事件或超时，等待期间暂停主管超时计时）、`send_message`（回复 `ask_lead` 或在成员下一轮工具结果后插入）、`cancel_agent`。主管预算 40 轮 / 120 次工具调用。
+- 成员工具：`report`（交付并结束本次运行）、`ask_lead`（求助并等主管回复，等待期间暂停成员自身超时）。成员默认 8 轮 / 20 次，主管可在派活时调整；单次运行墙钟上限 10 分钟。
+- 成员工具子集从会话的同一组工具里按名字挑，权限、命令审核和人工审批不变；`remember`、`forget_memory`、`ask_user` 永远不授予。主管与所有成员共用一把 `WriteLock`。
+- 编排器 `TeamOrchestrator`：并发上限默认 3（超出排队）、单任务最多 6 个成员；成员事件（交付、求助、失败、被终止、团队预算提醒）进主管的 `wait_for`。成员累计用量达到团队预算（默认 200 万 token）时提醒主管收尾。主管运行结束后中止仍在运行的成员，不在后台留下无人接收的工作。
+- 记忆隔离：成员的对话与工具轨迹不写主会话，只写同库的 `team_runs`、`team_agents`、`team_messages`、`agent_steps` 四张表；主会话只记录用户消息、主管的回复和主管自己的工具调用。
+- 污染标记传递：每个成员有自己的 `untrustedSeen`；成员执行过返回不可信内容的工具后，它的交付和求助带 `tainted`，主管在 `wait_for` 里读到后自己的 `untrustedSeen` 也置为 `true`，现有逻辑随之阻止写核心记忆。
+- 事件与界面：Agent 事件与团队事件走同一个回调并都带 `agentId`。Web UI 把成员事件分流到各自的轨迹（不进入主对话），轨迹抽屉增加成员页签，审批卡片标明发起成员；CLI 按 `[成员名]` 前缀做最简展示。
+- 尚未实现：频道（用户 `@` 成员、广播）、卡住检测与主管介入、交叉审查、履历。
 
 ### LLM 适配
 
@@ -136,6 +159,7 @@ src/
 - 每条新用户消息在发往 LLM 前注入 `[运行环境当前时间：本地 ISO 时间（时区）]`，格式包含年月日、时分秒、UTC 偏移和 IANA 时区名称；每次用户输入重新取值，后续工具轮保留该次时间上下文。SQLite、会话恢复、摘要和长期记忆仍保存用户原文，不写入时间前缀。
 - 人工审批期间暂停 Agent 总超时，嵌套审批按深度配对；恢复后沿用剩余预算，不重置完整超时，外部取消仍然有效。审批自身与工具执行超时继续生效。
 - 工具硬限制（`src/agent/tool_limits.ts`）：一次任务最多 8 轮、共 20 次实际执行的调用，单批并行不超过 6 个；超出的调用不执行，但仍返回 `limit_exceeded` 错误结果，保证每个 `tool_use` 都有对应的 `tool_result`。相同工具加相同参数（键顺序无关）第二次不再执行，并带回上次结果；可重试的失败（如超时）允许再试一次。每批结果后向模型附一行剩余预算（只发给模型、不入库）。轮数或次数用尽后的收尾请求不再提供工具；模型仍请求工具时丢弃这些调用、用它已给出的文字作答（无文字则给出“请回复继续”的兜底），不再抛错丢掉整次任务。可通过 `AgentOptions.toolLimits` 覆盖。
+- 团队钩子：事件都带 `agentId`；省略 `memory` 时为成员模式，不读写主会话，每次运行从系统提示和任务说明开始。`drainInterjections` 在每批工具结果后（以及准备收尾时）取出待插入的消息，标注来源并按不可信输入处理；`gate` 在每轮开始前等待，等待期间暂停超时计时；`terminalTools` 里的工具成功执行后本次运行在回传结果后结束。`AgentRunResult` 额外返回本次运行的累计用量与 `untrustedSeen`。
 - 工具失败刹车：连续 3 批工具调用全部失败后，下一次请求不再提供工具，并用 `session/tool-failure-limit` 提示要求模型停止重试、如实说明失败原因和已尝试的做法；中途只要有一批成功，计数清零。它与 8 轮上限并存，先到先触发。
 - 默认上下文预算为 10 万字符，优先压缩旧工具结果并保持调用配对；原始 SQLite 消息不修改。
 - `npm run cli` 构建并启动交互 CLI。默认工作区：Windows 为 `~/Documents/humanize-agent-work`，Linux/macOS 为 `~/humanize-agent-work`，启动时自动创建。
@@ -151,13 +175,13 @@ src/
 - 固定系统提示与注入包装统一放在 `src/prompt/**/*.md`，动态工作区路径、权限模式、Skill 索引、记忆正文、用户消息和待审命令仍由代码生成，不将运行时数据写回模板。
 - `init.md` 集中保存 Agent/会话初始化内容：默认系统提示、四种权限上下文、工作区状态、工具调用规则、Skill 索引及核心/最近记忆包装；`session.md` 集中保存每条用户输入的时间前缀、一次性权限通知和最终工具轮限制。两个文件均通过 `## 模板名` 二级标题划分区块；`task/` 保存会话摘要与命令安全审核的独立任务提示。
 - `renderPrompt` 按固定名称同步读取并缓存源文件和模板，合并文件只提取目标标题下的内容，仅支持 `{{variable}}` 单次替换，缺少变量立即报错，不引入条件、循环或异步模板引擎。CLI/WebUI、Agent、Skill、最近记忆、摘要和命令审核均通过同一入口加载，原有 system 拼接顺序、消息角色、权限通知入库及时间前缀不入库语义保持不变。
-- 后端构建除内置 Skill/MCP 资源外，还将 4 份 Markdown（共 18 个命名模板）复制到 `dist/prompt/`，复制前清理旧的 `init/`、`session/` 分散目录以避免已删除文件残留，同时保留编译后的加载器；加载器基于 `import.meta.url` 定位资源，生产运行不依赖 `src` 或当前工作目录。
+- 后端构建除内置 Skill/MCP 资源外，还将 4 份 Markdown（共 26 个命名模板）复制到 `dist/prompt/`，复制前清理旧的 `init/`、`session/` 分散目录以避免已删除文件残留，同时保留编译后的加载器；加载器基于 `import.meta.url` 定位资源，生产运行不依赖 `src` 或当前工作目录。
 - README 的提示词章节以 **Everything can be configured** 强调可直接调整初始化与对话注入，并嵌入 `docs/screenshots/memory.init.png`、`docs/screenshots/memory.session.png` 两张实际配置截图。
 
 ### Web UI
 
 - `npm run ui` 构建后端与 Vue 并启动 `http://127.0.0.1:3210`；仅监听本机，生产服务器直接托管 `dist/ui/web/`，密钥、文件和 SQLite 不进入浏览器。开发模式使用 `npm run ui:api` 与 `npm run ui:dev`，Vite 将 `/api` 代理到 3210。
-- 本地 API 提供 state、permission、chat/new、runs、runs/stop、approvals、directories、workspace、history、history/:id/messages 和 settings/llm（含 settings/llm/probe 模型探测：用提交的配置发一条极小的流式请求，返回可用性、耗时、思考与用量，不落盘，Key 留空沿用已保存的）；state 返回当前 provider 配置的真实模型名。`POST /api/runs` 校验可选五档 effort，非法值返回 400，并通过 SSE 转发真实文本增量、思考增量（`thinking_delta`）、工具调用/结果、审批请求与用量；单会话同时只执行一个任务，断连和停止都会取消运行并清理待审批。新建归档与运行启动在服务端互斥，重复归档返回 409。
+- 本地 API 提供 state、permission、chat/new、runs、runs/stop、approvals、directories、workspace、history、history/:id/messages、settings/llm（含 settings/llm/probe 模型探测：用提交的配置发一条极小的流式请求，返回可用性、耗时、思考与用量，不落盘，Key 留空沿用已保存的）和 settings/team（读写模型档案列表、主管档案与并发上限）；state 返回主管档案的真实模型名。`POST /api/runs` 校验可选五档 effort，非法值返回 400，并通过 SSE 转发真实文本增量、思考增量（`thinking_delta`）、工具调用/结果、审批请求与用量；每个事件都带 `agentId`（主管为 `lead`），并新增 `agent_spawned`、`agent_status`、`team_message` 三种团队事件；单会话同时只执行一个任务，断连和停止都会取消运行并清理待审批。新建归档与运行启动在服务端互斥，重复归档返回 409。
 - 前端保留连续对话、实际工作区、工具轨迹（聊天里的调用卡片直接显示命令或路径与状态，展开看完整输入输出）、人工审批、停止、新对话、两档权限与主题切换；已移除 mock、模拟思考、产物预览、工具管理占位和完全开放模式。模型返回的真实思考内容实时流式显示在对应回复或工具调用之前：思考期间自动展开并显示「思考中…」，结束后自动收起为「思考过程」，可点击重新展开；只读历史暂不展示思考内容。任务在跑但模型还没给出可见内容时（刚发送、工具结果刚回来、思考刚结束）显示带呼吸动效的灯泡「思考中…」占位，思考块流式展示期间图标同样有动效，均遵守 reduced-motion。任务出错时，系统提示下方会展示上游返回的错误 JSON（可选中复制，测试连接失败时同样显示）。新对话成功完成严格归档后才重置后端上下文与本地消息，请求期间防止重复提交，失败保留当前页面。
 - 左上角历史按钮打开独立两栏只读弹窗，支持全部归档和消息分页、空标题兜底；历史助手消息复用安全 Markdown，工具消息使用摘要。没有输入框、审批、恢复或历史写入操作，历史状态不进入实时 `msgs/steps/tokens`，可在 Agent 运行时查看。
 - 输入框引用：输入 `@`（行首或空白之后）弹出菜单，列出「模块」（`mentions.js` 里的预留清单，目前是网页搜索、搜索记忆，作用是提示 Agent 优先使用对应工具）、「技能」「MCP」（预留：`Composer` 的 `skills`、`mcpServers` 参数传入清单即可出现，选中后提示 Agent 先 `read_skill` 读取该技能 / 优先使用该 MCP 服务的工具；后端暂未把清单提供给界面，目前菜单里显示“预留，暂未接入”）和最近 50 条「历史对话」，支持关键字筛选、上下键、回车/Tab 选择、Esc 关闭。选中后变成输入框上方的小卡片（可移除）。「基于此对话开启新对话」同样是附上一张「历史对话 xxx」卡片，不再往输入框填长文本。发给 Agent 的是“每个引用一行指令 + 用户输入”的普通文本（`convRefs.js`），聊天气泡与只读历史再把开头的引用行还原成卡片，所以无需额外存储格式；历史对话卡片使用 get_conversation 的图标。
@@ -169,7 +193,9 @@ src/
 
 ## 已验证能力
 
-本轮全量自动化验证：28 个测试文件共 400 项通过、2 项平台相关测试跳过，TypeScript 类型检查与后端生产构建通过。提示词测试覆盖 4 份 Markdown 中的 15 个命名模板、合并区块边界、变量完整替换、缺变量报错和美元符号安全替换；生产构建后已从项目目录之外直接加载 `dist/prompt/loader.js` 并成功渲染时间模板，确认资源不依赖 `src` 或 cwd；本机 3210 UI 服务已使用合并后的资源启动，`GET /api/state` 返回正常且 `running=false`。此前覆盖每条用户消息的时间上下文、连续输入重新取值及持久化原文不受污染，以及三种协议五档 effort、Agent 多工具轮档位一致、Web 档位校验、思考增量、命令审核、严格归档、只读历史、外部只读、Markdown 和工作区切换。Tavily 已完成 mock 接口验证；真实 API 调用因本地尚未配置 `TAVILY_API_KEY` 而跳过。
+本轮全量自动化验证：22 个测试文件共 111 项通过，TypeScript 类型检查、后端生产构建与前端构建通过。本轮新增覆盖：共享写锁的跨执行器串行、超时后停用写队列、取消后不再执行排队的写操作；Agent 成员模式不写主会话、事件带 `agentId`、轮间插入消息、暂停门、终止工具；模型档案的迁移、校验、按模型名取客户端与单模型接口兼容；编排器的派活、并发排队、交付、求助、终止、失败上报、团队预算与污染标记传递；会话层的团队接线（主管注册团队工具、成员只拿到被授予的工具、成员轨迹不进主会话、主管结束后中止成员）；团队设置接口的读写与运行期间禁止保存。生产构建后本机 3210 UI 服务已启动，`GET /api/state` 返回主管档案的真实模型名；设置面板的“成员模型”区块已实际打开核对渲染与交互（添加表单、协议切换、按钮启用），未保存任何改动。
+
+团队模式尚未用真实模型做端到端验证：上面的验证都是脚本化的假模型，真实多模型派活的效果仍需在实际使用中确认。此前覆盖每条用户消息的时间上下文、连续输入重新取值及持久化原文不受污染，以及三种协议五档 effort、Agent 多工具轮档位一致、Web 档位校验、思考增量、命令审核、严格归档、只读历史、外部只读、Markdown 和工作区切换。Tavily 已完成 mock 接口验证；真实 API 调用因本地尚未配置 `TAVILY_API_KEY` 而跳过。
 
 真实 API（非 mock）已验证：
 
@@ -196,8 +222,10 @@ src/
 
 ## 下一步
 
-1. 通过 CLI 持续验证真实对话、工作区操作和长期记忆效果。
-2. 之后再考虑远程 MCP、OAuth、动态刷新和 OS 沙箱。
+1. 用真实模型验证团队模式：主管派活、成员交付、污染标记传递与预算控制。
+2. 按 [docs/multi-agent.md](multi-agent.md) 的分期继续：P2 频道、P3 卡住检测与主管介入、P4 履历与交叉审查。
+3. 通过 CLI 持续验证真实对话、工作区操作和长期记忆效果。
+4. 之后再考虑远程 MCP、OAuth、动态刷新和 OS 沙箱。
 
 ## 环境变量
 
@@ -223,6 +251,7 @@ TAVILY_API_KEY=                  # 可选；配置后注册 web_search
 ## 相关文档
 
 - 项目说明与使用指南：[README.md](../README.md)
+- 多 Agent 团队设计：[docs/multi-agent.md](multi-agent.md)
 - 项目协作与 Git 身份规则：[AGENTS.md](../AGENTS.md)
 - MiniMax-M3.1-Flash 思考强度实测（不可关闭思考，可选 low–max，默认接近 high）：[effort.md](../effort.md)
 - 记忆设计：[src/memory/DESIGN.md](../src/memory/DESIGN.md)
