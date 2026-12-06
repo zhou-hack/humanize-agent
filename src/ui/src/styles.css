@@ -47,6 +47,7 @@ pre{margin:0}
 .btn.pri:hover:not(:disabled){filter:brightness(1.06)}
 .btn:disabled{opacity:.5}
 .link{color:var(--accent-ink);font-size:12.5px}
+.link.danger{color:var(--err)}
 .tag{font-size:10.5px;font-style:normal;padding:0 7px;border-radius:99px;background:var(--hover);color:var(--muted);margin-left:6px;font-weight:400}
 .tag.danger{background:transparent;border:1px solid var(--err);color:var(--err)}
 .none{padding:30px 16px;color:var(--muted);font-size:13px;text-align:center}
@@ -385,7 +386,11 @@ pre{margin:0}
 .seg2 button.on{border-color:var(--accent);background:var(--accent-soft);box-shadow:0 0 0 1px var(--accent)}
 .seg2.compact button{flex-direction:row;justify-content:center;padding:6px 10px;font-size:13px}
 .dlg-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
-.dlg-foot .probe-btn{margin-right:auto}
+.dlg-foot .probe-btn,.pform .probe-btn{margin-right:auto}
+/* 设置面板里的成员模型档案 */
+.prow{display:flex;align-items:center;gap:12px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.prow .nm{font-size:13.5px}
+.pform{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
 .probe{display:flex;flex-direction:column;gap:2px;margin-top:12px;padding:9px 12px;border-radius:10px;background:var(--hover);font-size:12.5px;line-height:1.5;color:var(--muted);word-break:break-word}
 .probe b{font-weight:600}
 .probe.ok{background:var(--ok-soft);color:var(--ok)}

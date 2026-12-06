@@ -1,6 +1,9 @@
 <script setup>
 import { computed, nextTick, reactive, ref, watch } from 'vue'
-import { getLlmSettings, getSearchSettings, probeLlmSettings, saveLlmSettings, saveSearchSettings } from '../api'
+import {
+  getLlmSettings, getSearchSettings, getTeamSettings, probeLlmSettings,
+  saveLlmSettings, saveSearchSettings, saveTeamSettings
+} from '../api'
 
 const props = defineProps({ open: Boolean, running: Boolean, firstRun: Boolean })
 const emit = defineEmits(['close', 'saved'])
@@ -57,6 +60,22 @@ const probeResult = ref(null)
 const error = ref('')
 const modelInput = ref(null)
 
+// 团队：成员模型档案。主表单编辑的是主管档案，这里管理其它档案。
+const team = ref(null)
+const teamBusy = ref(false)
+const teamError = ref('')
+const teamProbe = ref(null)
+const probingId = ref('')
+const adding = ref(false)
+const armedId = ref('')
+const draft = reactive({
+  provider: 'anthropic', model: '', baseUrl: '', apiKey: '', apiMode: 'responses', maxTokens: 4096
+})
+const memberProfiles = computed(() =>
+  (team.value?.profiles ?? []).filter((profile) => profile.id !== team.value?.leadProfile)
+)
+const canAdd = computed(() => draft.model.trim().length > 0 && draft.apiKey.trim().length > 0)
+
 const keyPlaceholder = computed(() => {
   if (info.value?.apiKeyHint && info.value.provider === form.provider) {
     return `已保存 ${info.value.apiKeyHint}，留空则保持不变`
@@ -75,10 +94,15 @@ watch(() => props.open, async (open) => {
   form.apiKey = ''
   tavilyKey.value = ''
   clearTavily.value = false
+  teamError.value = ''
+  teamProbe.value = null
+  adding.value = false
+  armedId.value = ''
   loading.value = true
   try {
     searchInfo.value = await getSearchSettings().catch(() => null)
     searchProxy.value = searchInfo.value?.proxy ?? ''
+    team.value = await getTeamSettings().catch(() => null)
     info.value = await getLlmSettings()
     Object.assign(form, {
       provider: info.value.provider,
@@ -152,6 +176,111 @@ const probeLine = computed(() => {
   if (r.usage) parts.push(`${r.usage.inputTokens} 入 / ${r.usage.outputTokens} 出 token`)
   return parts.join(' · ')
 })
+
+// ---------- 成员模型档案 ----------
+
+/** 由模型名生成档案 id（小写字母、数字和连字符），与已有 id 冲突时加序号。 */
+function profileId(model) {
+  const base = model.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'member'
+  const ids = new Set((team.value?.profiles ?? []).map((profile) => profile.id))
+  if (!ids.has(base)) return base
+  for (let n = 2; ; n += 1) {
+    const candidate = `${base.slice(0, 32)}-${n}`
+    if (!ids.has(candidate)) return candidate
+  }
+}
+
+function startAdd() {
+  draft.provider = form.provider
+  draft.apiMode = form.apiMode
+  draft.maxTokens = form.maxTokens
+  draft.model = ''
+  draft.baseUrl = ''
+  draft.apiKey = ''
+  teamProbe.value = null
+  teamError.value = ''
+  adding.value = true
+}
+
+async function saveTeam(patch) {
+  teamBusy.value = true
+  teamError.value = ''
+  try {
+    team.value = await saveTeamSettings(patch)
+    return true
+  } catch (err) {
+    teamError.value = err.message
+    return false
+  } finally {
+    teamBusy.value = false
+  }
+}
+
+async function addProfile() {
+  if (!canAdd.value || teamBusy.value) return
+  const profiles = [
+    ...(team.value?.profiles ?? []).map((profile) => ({ id: profile.id })),
+    {
+      id: profileId(draft.model.trim()),
+      provider: draft.provider,
+      model: draft.model.trim(),
+      baseUrl: draft.baseUrl.trim(),
+      apiKey: draft.apiKey.trim(),
+      apiMode: draft.apiMode,
+      maxTokens: draft.maxTokens
+    }
+  ]
+  if (await saveTeam({ profiles })) {
+    adding.value = false
+    teamProbe.value = null
+  }
+}
+
+// 删除要点两次：第一次只是进入确认状态
+async function removeProfile(id) {
+  if (armedId.value !== id) {
+    armedId.value = id
+    setTimeout(() => { if (armedId.value === id) armedId.value = '' }, 3000)
+    return
+  }
+  armedId.value = ''
+  const profiles = (team.value?.profiles ?? []).filter((profile) => profile.id !== id).map((profile) => ({ id: profile.id }))
+  await saveTeam({ profiles })
+}
+
+function describeProbe(name, result) {
+  if (!result.ok) return { ok: false, text: `${name} 不可用：${result.error?.message ?? '未知错误'}` }
+  const parts = []
+  if (result.firstTokenMs !== null) parts.push(`首字 ${seconds(result.firstTokenMs)}`)
+  parts.push(`总耗时 ${seconds(result.latencyMs)}`)
+  return { ok: true, text: `${name} 可用 · ${parts.join(' · ')}` }
+}
+
+async function testProfile(body, key) {
+  if (probingId.value) return
+  probingId.value = key
+  teamProbe.value = null
+  teamError.value = ''
+  try {
+    teamProbe.value = describeProbe(body.model, await probeLlmSettings(body))
+  } catch (err) {
+    teamProbe.value = { ok: false, text: `${body.model} 不可用：${err.message}` }
+  } finally {
+    probingId.value = ''
+  }
+}
+
+const testSaved = (profile) => testProfile({ id: profile.id, model: profile.model }, profile.id)
+// 草稿用一次性的 id，保证测的是草稿里填的 Key，而不是某个同名的已有档案
+const testDraft = () => testProfile({
+  id: `new-${Math.random().toString(36).slice(2, 10)}`,
+  provider: draft.provider,
+  model: draft.model.trim(),
+  baseUrl: draft.baseUrl.trim(),
+  apiKey: draft.apiKey.trim(),
+  apiMode: draft.apiMode,
+  maxTokens: draft.maxTokens
+}, 'draft')
 </script>
 
 <template>
@@ -236,6 +365,64 @@ const probeLine = computed(() => {
                 {{ p.label }}
               </button>
             </div>
+          </div>
+
+          <div class="field">
+            <span class="field-l">成员模型</span>
+            <div v-for="p in memberProfiles" :key="p.id" class="prow">
+              <div class="opt-main">
+                <span class="nm">{{ p.model }}</span>
+                <span class="path">{{ p.provider === 'openai' ? 'OpenAI' : 'Anthropic' }} · {{ p.apiKeyHint || '未填 Key' }}</span>
+              </div>
+              <button type="button" class="link" :disabled="running || Boolean(probingId)" @click="testSaved(p)">
+                {{ probingId === p.id ? '测试中…' : '测试' }}
+              </button>
+              <button type="button" class="link danger" :disabled="running || teamBusy" @click="removeProfile(p.id)">
+                {{ armedId === p.id ? '确认删除' : '删除' }}
+              </button>
+            </div>
+            <span v-if="!memberProfiles.length" class="field-h">还没有成员模型</span>
+            <span class="field-h">不在列表里的模型名沿用主管的协议和 Key；需要换协议或 Key 时在这里添加。</span>
+
+            <div v-if="adding" class="pform">
+              <div class="seg2 compact">
+                <button
+                  v-for="p in PROVIDERS"
+                  :key="p.id"
+                  type="button"
+                  :class="{ on: draft.provider === p.id }"
+                  @click="draft.provider = p.id">
+                  {{ p.label }}
+                </button>
+              </div>
+              <input v-model="draft.model" class="tx" maxlength="200" placeholder="模型名，例如 claude-sonnet-4" autocomplete="off">
+              <input v-model="draft.baseUrl" class="tx" placeholder="Base URL（默认官方地址）" autocomplete="off">
+              <input
+                v-model="draft.apiKey"
+                class="tx"
+                type="password"
+                :placeholder="draft.provider === 'openai' ? 'sk-…' : 'sk-ant-…'"
+                autocomplete="new-password">
+              <div v-if="draft.provider === 'openai'" class="seg2 compact">
+                <button v-for="m in MODES" :key="m.id" type="button" :class="{ on: draft.apiMode === m.id }" @click="draft.apiMode = m.id">
+                  {{ m.label }}
+                </button>
+              </div>
+              <div class="inline-row">
+                <button type="button" class="btn probe-btn" :disabled="!canAdd || Boolean(probingId)" @click="testDraft">
+                  {{ probingId === 'draft' ? '测试中…' : '测试连接' }}
+                </button>
+                <span class="grow"></span>
+                <button type="button" class="btn" @click="adding = false">取消</button>
+                <button type="button" class="btn pri" :disabled="!canAdd || teamBusy" @click="addProfile">添加</button>
+              </div>
+            </div>
+            <div v-else class="presets">
+              <button type="button" class="pchip" :disabled="running" @click="startAdd">＋ 添加成员模型</button>
+            </div>
+
+            <div v-if="teamProbe" class="probe" :class="teamProbe.ok ? 'ok' : 'err'">{{ teamProbe.text }}</div>
+            <div v-if="teamError" class="q-err">{{ teamError }}</div>
           </div>
 
           <label class="field">

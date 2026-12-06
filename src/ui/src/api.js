@@ -58,6 +58,21 @@ export async function getSearchSettings() {
   return expectJson(response)
 }
 
+/** 团队设置：模型档案列表（不含 Key）、主管档案与并发上限 */
+export async function getTeamSettings() {
+  const response = await fetch('/api/settings/team')
+  return expectJson(response)
+}
+
+export async function saveTeamSettings(settings) {
+  const response = await fetch('/api/settings/team', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(settings)
+  })
+  return expectJson(response)
+}
+
 export async function saveSearchSettings(settings) {
   const response = await fetch('/api/settings/search', {
     method: 'PUT',
