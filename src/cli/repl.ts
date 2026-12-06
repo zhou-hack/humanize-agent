@@ -254,6 +254,10 @@ export async function runRepl(options: ReplOptions): Promise<void> {
           writeMember(event.agentId, `疑似卡住：${event.reasons.join('；')}`)
           return
         }
+        if (event.type === 'agent_review') {
+          writeMember(event.agentId, `评价：${event.accepted ? '验收' : '驳回'} ${event.score}/5 · ${event.taskTag}${event.lesson ? `：${event.lesson}` : ''}`)
+          return
+        }
         if (event.type === 'intervention') {
           writeMember(event.agentId, `主管介入（${event.mode}）：${event.summary}`)
           return

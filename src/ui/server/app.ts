@@ -31,7 +31,7 @@ const EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'xhigh', 
 const LOGO_FILE = /^\/api\/model-logos\/([a-z0-9-]+)\.png$/
 
 type UiSession = Pick<CliSession, 'run' | 'snapshot' | 'cd' | 'setPermission' | 'close'>
-  & Partial<Pick<CliSession, 'resetContext' | 'setTeamMode' | 'postTeamMessage' | 'teamChannel'>>
+  & Partial<Pick<CliSession, 'resetContext' | 'setTeamMode' | 'postTeamMessage' | 'teamChannel' | 'teamHistory'>>
 
 export interface UiRuntimeOptions {
   memory: Pick<MemoryService, 'startNewConversation' | 'store' | 'currentConversationId'>
@@ -222,6 +222,23 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
           conversation: historyConversation(conversation),
           read_only: !isCurrent
         })
+        return
+      }
+      const historyTeamMatch = /^\/api\/history\/([^/]+)\/team$/.exec(url.pathname)
+      if (historyTeamMatch && request.method === 'GET') {
+        let id: string
+        try {
+          id = decodeURIComponent(historyTeamMatch[1] as string)
+        } catch {
+          throw new HttpError(400, '历史会话 ID 无效')
+        }
+        const conversation = options.memory.store.findConversation(id)
+        const isCurrent = id === options.memory.currentConversationId
+        if (!conversation || (conversation.status !== 'closed' && !isCurrent)) {
+          throw new HttpError(404, '历史会话不存在')
+        }
+        // 只读回看：该会话下每次团队运行的成员、轨迹、评价与频道消息
+        sendJson(response, 200, { runs: session.teamHistory?.(id) ?? [] })
         return
       }
       if (url.pathname === '/api/settings/llm/probe' && request.method === 'POST' && options.llmProfiles) {
@@ -633,6 +650,17 @@ async function runAgent(options: RunAgentOptions): Promise<void> {
           status: event.status,
           usage: event.usage,
           ...(event.model ? { model: event.model } : {})
+        })
+        break
+      case 'agent_review':
+        options.publish('agent_review', {
+          agentId: event.agentId,
+          role: event.role,
+          model: event.model,
+          accepted: event.accepted,
+          score: event.score,
+          taskTag: event.taskTag,
+          lesson: event.lesson
         })
         break
       case 'stall_alert':
