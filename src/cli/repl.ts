@@ -7,11 +7,13 @@ const HELP = `命令：
 /help 查看帮助
 /cd <路径> 切换工作区（目录必须已存在），无参显示当前工作区
 /permission [workspace|approval] 无参切换，带参设置权限；open 暂未开放
+/team [on|off] 进入或退出多 Agent 模式；无参切换
 /exit 退出
 运行中按 Ctrl+C 取消当前请求。
 `
 
 export type ReplSession = Pick<CliSession, 'run' | 'snapshot' | 'cd' | 'setPermission' | 'close'>
+  & Partial<Pick<CliSession, 'setTeamMode'>>
 
 export interface ReplOptions {
   createSession: (
@@ -175,6 +177,19 @@ export async function runRepl(options: ReplOptions): Promise<void> {
           const mode = text.slice('/permission'.length).trim()
           const snapshot = await session.setPermission(mode || undefined)
           output.write(`权限: ${snapshot.permission}\n`)
+        } catch (error) {
+          writeError(errorOutput, error)
+        }
+        if (!closed) readline.prompt()
+        continue
+      }
+
+      if (text === '/team' || text.startsWith('/team ')) {
+        try {
+          const arg = text.slice('/team'.length).trim()
+          if (!session.setTeamMode) throw new Error('当前会话不支持多 Agent 模式')
+          const snapshot = await session.setTeamMode(arg === 'on' ? true : arg === 'off' ? false : undefined)
+          output.write(`模式: ${snapshot.teamMode ? '多 Agent' : '单 Agent'}\n`)
         } catch (error) {
           writeError(errorOutput, error)
         }
@@ -353,6 +368,7 @@ function parseCliAnswer(question: AskUserQuestion, line: string): CliAnswer {
 function writeSnapshot(output: NodeJS.WritableStream, snapshot: CliSnapshot): void {
   output.write(`工作区: ${snapshot.workspace.current_directory}\n`)
   output.write(`权限: ${snapshot.permission}\n`)
+  output.write(`模式: ${snapshot.teamMode ? '多 Agent' : '单 Agent'}\n`)
 }
 
 function writeError(output: NodeJS.WritableStream, error: unknown): void {
