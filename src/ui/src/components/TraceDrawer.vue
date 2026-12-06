@@ -1,12 +1,35 @@
 <script setup>
+import { computed, ref, watch } from 'vue'
 import TraceStep from './TraceStep.vue'
 
-defineProps({
+const props = defineProps({
   steps: { type: Array, required: true },
   status: { type: String, required: true },
-  tokens: { type: Number, required: true }
+  tokens: { type: Number, required: true },
+  /** 团队成员：[{ id, role, model, task, status, usage, timeline }] */
+  agents: { type: Array, default: () => [] }
 })
 const emit = defineEmits(['close'])
+
+const STATUS = {
+  queued: '排队中', running: '运行中', waiting: '等主管回复',
+  done: '已交付', blocked: '卡住', cancelled: '已终止', failed: '失败'
+}
+
+const active = ref('lead')
+const tabs = computed(() => [
+  { id: 'lead', label: '主管', count: props.steps.length },
+  ...props.agents.map((agent) => ({
+    id: agent.id,
+    label: agent.role,
+    count: agent.timeline.filter((entry) => entry.kind === 'step').length
+  }))
+])
+const member = computed(() => props.agents.find((agent) => agent.id === active.value) ?? null)
+// 选中的成员不在了（任务重开、成员被清空）时回退到主管
+watch(tabs, (list) => {
+  if (!list.some((tab) => tab.id === active.value)) active.value = 'lead'
+})
 </script>
 
 <template>
@@ -17,16 +40,54 @@ const emit = defineEmits(['close'])
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
       </button>
     </div>
-    <div class="stat">
-      <span>状态 <b>{{ status }}</b></span>
-      <span>步骤 <b>{{ steps.length }}</b></span>
-      <span><b>{{ tokens }}</b> tokens</span>
+    <div v-if="agents.length" class="ttabs" role="tablist" aria-label="Agent">
+      <button
+        v-for="tab in tabs"
+        :key="tab.id"
+        class="ttab"
+        :class="{ on: tab.id === active }"
+        role="tab"
+        :aria-selected="tab.id === active"
+        @click="active = tab.id">
+        {{ tab.label }}<i>{{ tab.count }}</i>
+      </button>
     </div>
-    <div class="trace-body">
-      <div v-if="!steps.length" class="none">还没有执行任何步骤</div>
-      <TransitionGroup name="step">
-        <TraceStep v-for="s in steps" :key="s.id" :step="s" />
-      </TransitionGroup>
-    </div>
+
+    <template v-if="member">
+      <div class="stat">
+        <span>状态 <b>{{ STATUS[member.status] ?? member.status }}</b></span>
+        <span>模型 <b>{{ member.model || '—' }}</b></span>
+        <span><b>{{ member.usage.inputTokens + member.usage.outputTokens }}</b> tokens</span>
+      </div>
+      <div class="trace-body">
+        <div v-if="member.task" class="tmeta">
+          <span>任务</span>
+          <div class="task">{{ member.task }}</div>
+        </div>
+        <div v-if="!member.timeline.length" class="none">成员还没有执行任何步骤</div>
+        <template v-for="entry in member.timeline" :key="entry.id">
+          <details v-if="entry.kind === 'thinking'" class="think tentry">
+            <summary>思考过程</summary>
+            <div class="think-body">{{ entry.text }}</div>
+          </details>
+          <div v-else-if="entry.kind === 'text'" class="ttext">{{ entry.text }}</div>
+          <TraceStep v-else :step="entry.step" />
+        </template>
+      </div>
+    </template>
+
+    <template v-else>
+      <div class="stat">
+        <span>状态 <b>{{ status }}</b></span>
+        <span>步骤 <b>{{ steps.length }}</b></span>
+        <span><b>{{ tokens }}</b> tokens</span>
+      </div>
+      <div class="trace-body">
+        <div v-if="!steps.length" class="none">还没有执行任何步骤</div>
+        <TransitionGroup name="step">
+          <TraceStep v-for="s in steps" :key="s.id" :step="s" />
+        </TransitionGroup>
+      </div>
+    </template>
   </div>
 </template>

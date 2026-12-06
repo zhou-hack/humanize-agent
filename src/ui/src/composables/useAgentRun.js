@@ -19,6 +19,8 @@ function readStoredEffort() {
 export function useAgentRun() {
   const msgs = ref([])
   const steps = ref([])
+  // 团队成员：主管（lead）的轨迹在 steps 里，每个成员各自一份
+  const agents = ref([])
   const tokens = ref(0)
   const status = ref('连接中')
   const running = ref(false)
@@ -65,7 +67,92 @@ export function useAgentRun() {
     thinkingEl = null
   }
 
+  const isMember = (agentId) => Boolean(agentId) && agentId !== 'lead'
+  const agentById = (id) => agents.value.find(agent => agent.id === id)
+  const memberSteps = (agent) => agent.timeline.flatMap(entry => entry.kind === 'step' ? [entry.step] : [])
+
+  function ensureAgent(id) {
+    const existing = agentById(id)
+    if (existing) return existing
+    const agent = {
+      id,
+      role: id,
+      model: '',
+      task: '',
+      status: 'running',
+      // 思考、输出、工具调用按时间顺序排在一起
+      timeline: [],
+      usage: { inputTokens: 0, outputTokens: 0 }
+    }
+    agents.value.push(agent)
+    return agent
+  }
+
+  function closeLive(agent) {
+    const last = agent.timeline.at(-1)
+    if (last && last.live) last.live = false
+  }
+
+  // 成员事件不进入主对话：思考、输出和工具调用都留在成员自己的轨迹里
+  const MEMBER_EVENTS = new Set([
+    'thinking_delta', 'message_delta', 'tool_call', 'tool_result',
+    'llm_speed', 'context_compacting', 'context_compacted'
+  ])
+
+  function memberEvent(agent, ev) {
+    const last = agent.timeline.at(-1)
+    switch (ev.type) {
+      case 'thinking_delta':
+        if (last?.kind === 'thinking' && last.live) {
+          last.text += ev.text
+          break
+        }
+        closeLive(agent)
+        agent.timeline.push({ id: uid(), kind: 'thinking', text: ev.text, live: true })
+        break
+      case 'message_delta':
+        if (last?.kind === 'text' && last.live) {
+          last.text += ev.text
+          break
+        }
+        closeLive(agent)
+        agent.timeline.push({ id: uid(), kind: 'text', text: ev.text, live: true })
+        break
+      case 'tool_call': {
+        closeLive(agent)
+        const step = { id: ev.callId, name: ev.name, args: ev.args, status: 'running', output: '', duration: 0 }
+        agent.timeline.push({ id: ev.callId, kind: 'step', step })
+        break
+      }
+      case 'tool_result': {
+        const entry = agent.timeline.find(item => item.kind === 'step' && item.step.id === ev.callId)
+        if (entry) {
+          entry.step.status = ev.result.ok ? 'ok' : 'err'
+          entry.step.output = formatOutput(ev.result.ok ? ev.result.data : ev.result.error)
+        }
+        break
+      }
+    }
+  }
+
+  // 审批或提问等待中：把对应 Agent 最近一个仍在执行的调用标为等待
+  function markWaiting(agent, name) {
+    const entries = agent ? agent.timeline : steps.value
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const step = agent ? entries[i].step : entries[i]
+      if (step?.name === name && step.status === 'running') {
+        step.status = 'wait'
+        return
+      }
+    }
+  }
+
   function dispatch(ev) {
+    const agent = isMember(ev.agentId) ? ensureAgent(ev.agentId) : null
+    if (agent && MEMBER_EVENTS.has(ev.type)) {
+      memberEvent(agent, ev)
+      return
+    }
     switch (ev.type) {
       case 'run_start':
         running.value = true
@@ -132,8 +219,7 @@ export function useAgentRun() {
 
       case 'approval_request': {
         streamingEl = null
-        const step = [...steps.value].reverse().find(s => s.name === 'run_command' && s.status === 'running')
-        if (step) step.status = 'wait'
+        markWaiting(agent, 'run_command')
         status.value = '等待确认'
         msgs.value.push({
           id: uid(),
@@ -142,6 +228,8 @@ export function useAgentRun() {
           command: ev.command,
           cwd: ev.cwd,
           risk: ev.risk,
+          agentId: ev.agentId,
+          agentRole: agent?.role,
           resolved: null
         })
         break
@@ -149,8 +237,7 @@ export function useAgentRun() {
 
       case 'question_request': {
         streamingEl = null
-        const step = [...steps.value].reverse().find(s => s.name === 'ask_user' && s.status === 'running')
-        if (step) step.status = 'wait'
+        markWaiting(null, 'ask_user')
         status.value = '等待回答'
         msgs.value.push({
           id: uid(),
@@ -162,6 +249,33 @@ export function useAgentRun() {
           answers: null,
           error: ''
         })
+        break
+      }
+
+      case 'agent_spawned': {
+        if (!isMember(ev.agentId)) break
+        streamingEl = null
+        const spawned = ensureAgent(ev.agentId)
+        Object.assign(spawned, { role: ev.role, model: ev.model, task: ev.task, status: 'queued' })
+        msgs.value.push({ id: uid(), kind: 'system', text: `已派给成员「${ev.role}」（${ev.model}）` })
+        break
+      }
+
+      case 'agent_status': {
+        if (!isMember(ev.agentId)) break
+        const member = ensureAgent(ev.agentId)
+        member.status = ev.status
+        member.usage = ev.usage
+        break
+      }
+
+      case 'team_message': {
+        const message = ev.message
+        // 派活和主管私聊不进主对话；交付和求助让用户看一眼
+        if (message.kind !== 'report' && message.kind !== 'ask') break
+        const role = agentById(message.from)?.role ?? message.from
+        const label = message.kind === 'report' ? '交付' : '求助'
+        msgs.value.push({ id: uid(), kind: 'system', text: `成员「${role}」${label}：${clip(message.content, 160)}` })
         break
       }
 
@@ -272,6 +386,7 @@ export function useAgentRun() {
   async function startRun(text, resuming = false, rewindIndex) {
     if (running.value) return
     steps.value = []
+    agents.value = []
     streamingEl = null
     thinkingEl = null
     running.value = true
@@ -447,7 +562,8 @@ export function useAgentRun() {
       if (m.streaming) m.streaming = false
       if (m.kind === 'question' && !m.resolved) m.resolved = 'dismissed'
     })
-    steps.value.forEach(s => {
+    const allSteps = [...steps.value, ...agents.value.flatMap(memberSteps)]
+    allSteps.forEach(s => {
       if (s.status === 'wait') {
         s.status = 'err'
         s.output = s.output || '用户已中止'
@@ -460,6 +576,7 @@ export function useAgentRun() {
   function resetLocal() {
     msgs.value = []
     steps.value = []
+    agents.value = []
     queue.value = []
     paused.value = false
     interruptItem = undefined
@@ -473,7 +590,7 @@ export function useAgentRun() {
   }
 
   return {
-    msgs, steps, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy, workspace,
+    msgs, steps, agents, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy, workspace,
     defaultWorkspace, liveTitle, queue,
     conversationId, restoreConversation,
     initialize, setMode, run, rewind, sendNow, stop, decide, answerQuestion, changeWorkspace, newChat, newChatIn
@@ -483,6 +600,10 @@ export function useAgentRun() {
 function formatOutput(value) {
   if (typeof value === 'string') return value
   return JSON.stringify(value, null, 2)
+}
+
+function clip(text, max) {
+  return text.length > max ? `${text.slice(0, max)}…` : text
 }
 
 function formatTokens(value) {

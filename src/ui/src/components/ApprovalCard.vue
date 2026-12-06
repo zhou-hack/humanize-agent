@@ -17,6 +17,7 @@ const title = computed(() => {
     <div class="qhead">
       <ToolIcon name="approval" />{{ title }}
       <span class="tag">执行命令</span>
+      <span v-if="msg.agentRole" class="tag">成员 · {{ msg.agentRole }}</span>
       <span v-if="msg.risk === 'destructive'" class="tag danger">高风险</span>
     </div>
     <pre class="cmd">{{ msg.command }}</pre>

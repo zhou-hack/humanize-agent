@@ -6,6 +6,7 @@ export function argSummary(args) {
   const text = (value) => (typeof value === 'string' ? value : '')
   let line = text(args.command) || text(args.query) || text(args.url)
   if (!line && args.source) line = `${text(args.source)} → ${text(args.destination)}`
+  if (!line && args.role) line = `${text(args.role)} · ${text(args.model)}`
   if (!line) line = text(args.path) || text(args.pattern) || text(args.name) || text(args.id)
   if (!line) line = Object.values(args).find((value) => typeof value === 'string') ?? ''
   line = line.replace(/\s+/g, ' ').trim()
@@ -35,7 +36,13 @@ const TOOL_LABELS = {
   get_conversation: '读取对话',
   save_sticker: '保存表情包',
   search_stickers: '搜索表情包',
-  send_sticker: '发送表情包'
+  send_sticker: '发送表情包',
+  delegate_task: '派活',
+  wait_for: '等待成员',
+  send_message: '发消息给成员',
+  cancel_agent: '终止成员',
+  report: '交付',
+  ask_lead: '求助主管'
 }
 
 /** 工具的中文名；MCP 工具显示为“MCP · 工具名”，未识别的保留原名。 */

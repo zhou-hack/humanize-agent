@@ -12,7 +12,7 @@ import { useTheme } from './composables/useTheme'
 import { useToast } from './composables/useToast'
 
 const {
-  msgs, steps, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy,
+  msgs, steps, agents, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy,
   workspace, liveTitle, queue, conversationId, restoreConversation,
   initialize, setMode, run, rewind, sendNow, stop, decide, answerQuestion, changeWorkspace, newChatIn
 } = useAgentRun()
@@ -318,7 +318,7 @@ async function handleRemove(conversation) {
       @history-retry="history.loadMessages(false)" />
 
     <aside class="trace">
-      <TraceDrawer :steps="steps" :status="status" :tokens="tokens" @close="traceOpen = false" />
+      <TraceDrawer :steps="steps" :agents="agents" :status="status" :tokens="tokens" @close="traceOpen = false" />
     </aside>
 
     <SearchModal
