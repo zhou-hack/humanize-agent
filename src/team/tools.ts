@@ -178,7 +178,8 @@ export function createLeadTools(handlers: LeadToolHandlers, workerToolNames: str
         '要并行派多个成员，就在同一轮里发多个 delegate_task。',
         'model 填模型名；tools 只能从这些工具名里选：' + workerToolNames.join('、') + '。',
         'instructions 写清做什么、涉及哪些文件或范围、完成标准、不能做什么。',
-        'estimate_ms 可填预估耗时，成员运行超过它会收到卡住告警（stall_alert）。'
+        'estimate_ms 可填预估耗时，成员运行超过它会收到卡住告警（stall_alert）。',
+        'report、ask_lead、send_message 是每个成员自带的，不用也不能写进 tools；成员可以用 send_message 私聊你或在群里回复。'
       ].join('\n'),
       parameters: {
         type: 'object',
