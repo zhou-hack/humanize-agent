@@ -10,11 +10,16 @@ const props = defineProps({
   sort: { type: String, default: 'recent' },
   loading: Boolean,
   hasMore: Boolean,
-  error: { type: String, default: '' }
+  error: { type: String, default: '' },
+  /** 是否已进入多 Agent 模式 */
+  teamMode: Boolean,
+  /** 会话是否具备团队能力（能按模型名取成员客户端） */
+  teamAvailable: Boolean,
+  modeBusy: Boolean
 })
 const emit = defineEmits([
   'new-chat', 'search', 'collapse', 'open', 'open-live', 'new-in',
-  'rename', 'remove', 'sort', 'theme', 'more', 'retry', 'settings'
+  'rename', 'remove', 'sort', 'theme', 'more', 'retry', 'settings', 'team-mode'
 ])
 
 const shut = ref(new Set())
@@ -102,6 +107,16 @@ function cancelRename() {
     <button class="nav" @click="emit('search')">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       搜索<span class="kbd">Ctrl K</span>
+    </button>
+    <button
+      class="nav"
+      :class="{ on: teamMode }"
+      :disabled="running || busy || modeBusy || !teamAvailable"
+      :aria-pressed="teamMode"
+      :title="teamAvailable ? (teamMode ? '已开启：主管可以把任务派给成员' : '开启后主管可以把任务派给成员') : '当前会话不支持多 Agent 模式'"
+      @click="emit('team-mode', !teamMode)">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5V12M12 12l-5.2 4.6M12 12l5.2 4.6"/></svg>
+      多 Agent 模式<span class="kbd">{{ teamMode ? '已开启' : '已关闭' }}</span>
     </button>
 
     <div class="side-scroll">

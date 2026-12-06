@@ -33,6 +33,9 @@ export function useAgentRun() {
   let speedMs = 0
   const mode = ref('workspace')
   const modeBusy = ref(false)
+  // 多 Agent 模式：默认关闭，从侧栏进入后主管才有团队工具
+  const teamMode = ref(false)
+  const teamAvailable = ref(false)
   const workspace = ref('')
   const defaultWorkspace = ref('')
   // 服务端当前进行中对话的 id，写入 URL 供刷新后恢复
@@ -337,6 +340,17 @@ export function useAgentRun() {
     }
   }
 
+  // 进入或退出多 Agent 模式；任务运行期间不能切换
+  async function setTeamMode(enabled) {
+    if (running.value || newChatBusy.value || modeBusy.value || enabled === teamMode.value) return
+    modeBusy.value = true
+    try {
+      applyState(await postJson('/api/team-mode', { enabled }))
+    } finally {
+      modeBusy.value = false
+    }
+  }
+
   // 任务运行期间发送的消息先排队，当前任务正常结束后依次自动发出。
   // 中止或出错后暂停自动发送，排队消息留在对话里，悬浮可点「立即发送」。
   // 从第 index 条用户消息起改写：丢弃它及之后的内容，用新文本重新生成
@@ -526,6 +540,8 @@ export function useAgentRun() {
     defaultWorkspace.value = state.workspace.default_directory
     running.value = state.running
     conversationId.value = state.conversation_id ?? null
+    teamMode.value = state.teamMode === true
+    teamAvailable.value = state.teamAvailable === true
   }
 
   async function refreshConversationId() {
@@ -591,9 +607,9 @@ export function useAgentRun() {
 
   return {
     msgs, steps, agents, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy, workspace,
-    defaultWorkspace, liveTitle, queue,
+    defaultWorkspace, liveTitle, queue, teamMode, teamAvailable,
     conversationId, restoreConversation,
-    initialize, setMode, run, rewind, sendNow, stop, decide, answerQuestion, changeWorkspace, newChat, newChatIn
+    initialize, setMode, setTeamMode, run, rewind, sendNow, stop, decide, answerQuestion, changeWorkspace, newChat, newChatIn
   }
 }
 

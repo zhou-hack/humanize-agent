@@ -13,8 +13,8 @@ import { useToast } from './composables/useToast'
 
 const {
   msgs, steps, agents, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy,
-  workspace, liveTitle, queue, conversationId, restoreConversation,
-  initialize, setMode, run, rewind, sendNow, stop, decide, answerQuestion, changeWorkspace, newChatIn
+  workspace, liveTitle, queue, conversationId, restoreConversation, teamMode, teamAvailable,
+  initialize, setMode, setTeamMode, run, rewind, sendNow, stop, decide, answerQuestion, changeWorkspace, newChatIn
 } = useAgentRun()
 const history = useHistory()
 const { toggleTheme } = useTheme()
@@ -242,6 +242,10 @@ async function handleMode(next) {
   await guard(() => setMode(next), '切换权限失败')
 }
 
+async function handleTeamMode(enabled) {
+  await guard(() => setTeamMode(enabled), '切换多 Agent 模式失败')
+}
+
 function onSettingsSaved(view) {
   model.value = view.model
   firstRun.value = false
@@ -274,6 +278,9 @@ async function handleRemove(conversation) {
         :loading="history.loading.value"
         :has-more="Boolean(history.nextBefore.value)"
         :error="history.error.value"
+        :team-mode="teamMode"
+        :team-available="teamAvailable"
+        :mode-busy="modeBusy"
         @new-chat="startNew()"
         @new-in="startNew"
         @search="searchOpen = true"
@@ -285,6 +292,7 @@ async function handleRemove(conversation) {
         @sort="history.setSort"
         @theme="toggleTheme"
         @settings="settingsOpen = true"
+        @team-mode="handleTeamMode"
         @more="history.load({ append: true })"
         @retry="history.load()" />
     </aside>
