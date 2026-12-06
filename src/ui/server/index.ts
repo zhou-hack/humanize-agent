@@ -35,6 +35,7 @@ async function main(): Promise<void> {
       client: (model) => profiles.workerClient(model),
       contextTokens: (model) => profiles.workerContextTokens(model),
       models: () => profiles.view().workerModels,
+      modelInfos: () => profiles.modelInfos(),
       maxConcurrentWorkers: () => profiles.view().maxConcurrentWorkers,
       maxWorkersPerTask: () => profiles.view().maxWorkersPerTask,
       leadModel: () => profiles.leadView().model,

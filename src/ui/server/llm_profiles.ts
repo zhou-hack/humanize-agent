@@ -2,6 +2,7 @@ import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { createAnthropicClient, createOpenAIClient, withModel } from '../../llm/index.js'
 import type { LlmClient } from '../../llm/index.js'
+import type { ModelInfo } from '../../team/types.js'
 import { probeClient, type ProbeResult } from './llm_probe.js'
 import {
   DEFAULT_LLM_SETTINGS_PATH,
@@ -42,6 +43,9 @@ export interface ModelProfile {
   tier: ProfileTier
   /** 擅长什么，写给主管派活时参考。 */
   notes: string
+  /** 每百万 token 的单价（美元），用于估算费用；null 表示没填。 */
+  inputPrice: number | null
+  outputPrice: number | null
 }
 
 export interface TeamSettings {
@@ -63,6 +67,8 @@ export interface ModelProfileView {
   contextTokens: number
   tier: ProfileTier
   notes: string
+  inputPrice: number | null
+  outputPrice: number | null
   apiKeyHint: string | null
 }
 
@@ -88,6 +94,8 @@ export interface ProfileUpdate {
   contextTokens?: number
   tier?: ProfileTier
   notes?: string
+  inputPrice?: number | null
+  outputPrice?: number | null
 }
 
 export interface TeamSettingsUpdate {
@@ -108,7 +116,7 @@ const DEFAULT_MAX_WORKERS_PER_TASK = 6
 
 /** 旧配置自动成为 id='lead'、tier='strong' 的档案；没有其它档案时等同单 Agent。 */
 export function profileFromSettings(settings: LlmSettings): ModelProfile {
-  return { id: 'lead', label: '主管', ...settings, tier: 'strong', notes: '' }
+  return { id: 'lead', label: '主管', ...settings, tier: 'strong', notes: '', inputPrice: null, outputPrice: null }
 }
 
 export function settingsFromProfile(profile: ModelProfile): LlmSettings {
@@ -226,6 +234,19 @@ function parseContextTokens(value: unknown, fallback: number): number {
   return integerInRange(Number(value), '上下文长度', CONTEXT_TOKENS_MIN, CONTEXT_TOKENS_MAX)
 }
 
+const PRICE_MAX = 100_000
+
+/** 单价（美元 / 百万 token）：空值表示没填，其余需为 0-100000 的数。 */
+function parsePrice(value: unknown, field: string, fallback: number | null): number | null {
+  if (value === undefined) return fallback
+  if (value === null || value === '') return null
+  const price = Number(value)
+  if (!Number.isFinite(price) || price < 0 || price > PRICE_MAX) {
+    throw new SettingsError(`${field} 需为 0-${PRICE_MAX} 的数`)
+  }
+  return price
+}
+
 function parseTier(value: unknown, fallback: ProfileTier): ProfileTier {
   if (value === undefined) return fallback
   if (value !== 'cheap' && value !== 'standard' && value !== 'strong') {
@@ -283,7 +304,9 @@ export function parseProfileUpdate(
     maxTokens: parseMaxTokens(body.maxTokens, existing?.maxTokens ?? DEFAULT_MAX_TOKENS),
     contextTokens: parseContextTokens(body.contextTokens, existing?.contextTokens ?? DEFAULT_CONTEXT_TOKENS),
     tier: parseTier(body.tier, existing?.tier ?? DEFAULT_TIER),
-    notes: body.notes === undefined ? existing?.notes ?? '' : text(body.notes, '能力描述', MAX_NOTES_LENGTH)
+    notes: body.notes === undefined ? existing?.notes ?? '' : text(body.notes, '能力描述', MAX_NOTES_LENGTH),
+    inputPrice: parsePrice(body.inputPrice, '输入单价', existing?.inputPrice ?? null),
+    outputPrice: parsePrice(body.outputPrice, '输出单价', existing?.outputPrice ?? null)
   }
 }
 
@@ -444,6 +467,30 @@ export class LlmProfiles {
   buildLeadClient(): LlmClient | null {
     const profile = this.lead()
     return profile ? buildProfileClient(profile) : null
+  }
+
+  /** 全部档案（含主管）的摘要，供主管派活挑选；同名模型只留一条，主管档案优先。 */
+  modelInfos(): ModelInfo[] {
+    const settings = this.settings
+    if (!settings) return []
+    const byModel = new Map<string, ModelInfo>()
+    const ordered = [...settings.profiles].sort(
+      (a, b) => Number(b.id === settings.leadProfile) - Number(a.id === settings.leadProfile)
+    )
+    for (const profile of ordered) {
+      if (!profile.model || byModel.has(profile.model)) continue
+      byModel.set(profile.model, {
+        model: profile.model,
+        label: profile.label,
+        vendor: profile.provider,
+        tier: profile.tier,
+        notes: profile.notes,
+        inputPrice: profile.inputPrice,
+        outputPrice: profile.outputPrice,
+        lead: profile.id === settings.leadProfile
+      })
+    }
+    return [...byModel.values()]
   }
 
   /** 主管档案的上下文窗口（token）。 */

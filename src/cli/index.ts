@@ -41,6 +41,7 @@ async function main(): Promise<void> {
       client: (model) => withModel(llm, model),
       contextTokens: () => undefined,
       models: () => [],
+      modelInfos: () => [],
       maxConcurrentWorkers: () => 3,
       maxWorkersPerTask: () => 6,
       leadModel: () => process.env.LLM_PROVIDER === 'openai'

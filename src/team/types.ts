@@ -2,6 +2,23 @@ import type { LlmClient } from '../llm/types.js'
 
 export type { AgentEvent, TeamEvent, TeamMessage, TeamMessageKind, WorkerStatus } from '../agent/events.js'
 
+export type ModelTier = 'cheap' | 'standard' | 'strong'
+
+/** 一个可用模型的档案摘要（不含 Key），写给主管派活参考。 */
+export interface ModelInfo {
+  model: string
+  label: string
+  /** 协议厂商；不同厂商的模型错误更不容易重叠，异构审查据此挑人。 */
+  vendor: string
+  tier: ModelTier
+  notes: string
+  /** 每百万 token 的单价（美元）；没填为 null。 */
+  inputPrice: number | null
+  outputPrice: number | null
+  /** 是否是主管档案。 */
+  lead: boolean
+}
+
 /** 主管在 wait_for 里收到的事件。 */
 export type LeadEvent =
   | {
@@ -52,6 +69,8 @@ export interface TeamProvider {
   contextTokens(model: string): number | undefined
   /** 已单独配置的成员模型名。 */
   models(): string[]
+  /** 全部档案的摘要（含主管档案）；没有档案概念时返回空数组。 */
+  modelInfos(): ModelInfo[]
   maxConcurrentWorkers(): number
   maxWorkersPerTask(): number
   /** 主管档案的模型名：takeover 时用它接手成员剩余的工作。 */
