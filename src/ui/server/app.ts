@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { readdir, realpath, stat } from 'node:fs/promises'
+import { readFile, readdir, realpath, stat } from 'node:fs/promises'
 import {
   createServer,
   type IncomingMessage,
@@ -21,6 +21,7 @@ import type {
 import { normalizeAnswers } from '../../tools/tool_calling/index.js'
 import type { LlmProfiles } from './llm_profiles.js'
 import { SettingsError } from './llm_settings.js'
+import { DEFAULT_LOGO_FIT, fitLogo, type LogoFit } from './logo_fit.js'
 import { availableLogos, DEFAULT_LOGO_DIRECTORY, matchLogo } from './model_logos.js'
 import type { SearchConfig } from './search_settings.js'
 import { FolderDialogUnavailableError, pickFolder } from './folder_dialog.js'
@@ -129,11 +130,11 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
     }
   }
 
-  const state = (): Record<string, unknown> => ({
+  const state = async (): Promise<Record<string, unknown>> => ({
     ...session.snapshot(),
     model: options.llmProfiles?.leadView().model || options.model || null,
     // 主管模型的品牌 logo，前端用来给回复加头像；未配置模型时为 null
-    logo: options.llmProfiles ? resolveLogo(options.llmProfiles.leadView().model, logos) : null,
+    logo: options.llmProfiles ? await leadLogo(options.llmProfiles.leadView().model, logos, logoDirectory) : null,
     conversation_id: options.memory.currentConversationId,
     running: active !== undefined || runStarting,
     active_run: active ? { text: active.text, base_messages: active.baseMessages } : null
@@ -154,7 +155,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
     try {
       const url = new URL(request.url ?? '/', 'http://127.0.0.1')
       if (url.pathname === '/api/state' && request.method === 'GET') {
-        sendJson(response, 200, state())
+        sendJson(response, 200, await state())
         return
       }
       if (url.pathname === '/api/history' && request.method === 'GET') {
@@ -314,7 +315,13 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
       if (url.pathname === '/api/model-logo' && request.method === 'GET') {
         const model = url.searchParams.get('model') ?? ''
         if (model.length > 200) throw new HttpError(400, 'model 参数过长')
-        sendJson(response, 200, resolveLogo(model, await availableLogos(logoDirectory)))
+        const present = await availableLogos(logoDirectory)
+        const matched = matchLogo(model)
+        sendJson(response, 200, resolveLogo(
+          model,
+          present,
+          matched ? await logoFit(logoDirectory, matched.file) : DEFAULT_LOGO_FIT
+        ))
         return
       }
       const logoMatch = LOGO_FILE.exec(url.pathname)
@@ -445,7 +452,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
         archiving = true
         try {
           await options.memory.startNewConversation()
-          sendJson(response, 200, state())
+          sendJson(response, 200, await state())
         } finally {
           archiving = false
         }
@@ -755,12 +762,49 @@ function isPrivateDirectory(name: string): boolean {
 }
 
 /** 模型名 → 品牌 logo；本机没有对应文件时只给品牌名、不给地址。 */
-function resolveLogo(model: string, present: Set<string>): { brand: string | null; url: string | null } {
+export interface ResolvedLogo {
+  brand: string | null
+  url: string | null
+  /** 图标在头像里的大小、位置与深浅；没有图标时为默认值。 */
+  fit: LogoFit
+}
+
+/** 各图标文件的大小与深浅，读到后按「目录 + 文件名」缓存；图标文件更换后重启生效。 */
+const logoFits = new Map<string, LogoFit>()
+
+/** 读出图标文件并算出它在头像里的大小与深浅；读不到或格式不支持时用默认值。 */
+async function logoFit(logoDirectory: string, file: string): Promise<LogoFit> {
+  const key = path.join(logoDirectory, `${file}.png`)
+  const cached = logoFits.get(key)
+  if (cached) return cached
+  let fit = DEFAULT_LOGO_FIT
+  try {
+    fit = fitLogo(await readFile(key))
+  } catch {
+    // 文件读不了：按默认比例显示
+  }
+  logoFits.set(key, fit)
+  return fit
+}
+
+/** 主管模型的 logo，带该图标的缩放比例。 */
+async function leadLogo(
+  model: string,
+  present: Set<string>,
+  logoDirectory: string
+): Promise<ResolvedLogo> {
+  const matched = matchLogo(model)
+  const fit = matched ? await logoFit(logoDirectory, matched.file) : DEFAULT_LOGO_FIT
+  return resolveLogo(model, present, fit)
+}
+
+function resolveLogo(model: string, present: Set<string>, fit: LogoFit = DEFAULT_LOGO_FIT): ResolvedLogo {
   const logo = matchLogo(model)
-  if (!logo) return { brand: null, url: null }
+  if (!logo) return { brand: null, url: null, fit: DEFAULT_LOGO_FIT }
   return {
     brand: logo.brand,
-    url: present.has(logo.file) ? `/api/model-logos/${logo.file}.png` : null
+    url: present.has(logo.file) ? `/api/model-logos/${logo.file}.png` : null,
+    fit
   }
 }
 
