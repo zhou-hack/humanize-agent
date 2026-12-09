@@ -1,6 +1,6 @@
 # 项目概览
 
-> 最后更新：2026-11-01
+> 最后更新：2026-12-09
 
 ## 定位
 
@@ -44,6 +44,14 @@ src/
 │   ├── demo/               #   独立静态交互原型（effort-slider.html 思考强度滑块）
 │   └── server/             #   本机 Node API、Agent 编排与静态产物托管
 ├── llm/                    # LLM 适配层，已完成
+├── relay/                  # Agent Relay 客户端，已完成
+│   └── client.ts           #   域名解析成 IP 后直连、Ed25519 请求签名、配对、领取任务、事件与文件
+├── bridge/                 # 手机转交的桥接进程，已完成
+│   ├── index.ts            #   启动入口（npm run bridge）
+│   ├── identity.ts         #   设备身份：Ed25519 密钥对与 DPAPI 加密的私钥
+│   ├── bridge.ts           #   配对流程与主循环（领取任务、提交结果）
+│   ├── executor.ts         #   单个任务的执行：附件、事件转发、互动、交付文件
+│   └── agent.ts            #   调用本机后端的桥接通道
 │   ├── types.ts            #   统一 LlmClient / LlmRequest / LlmResponse 协议
 │   ├── with_model.ts       #   同一客户端固定使用指定模型名（成员沿用主管客户端时用）
 │   ├── anthropic/          #   Anthropic Messages API 适配器
@@ -95,6 +103,7 @@ src/
 | 团队 `team` | 已完成 | P0 基础、P1 派活、P2 频道、P3 监督、P4 成长已完成（按模型名派活、成员工具子集、污染标记传递、团队表、成员 `send_message`、用户 `@` 成员、频道视图、卡住检测、`inspect_agent` 与 `intervene`、跨厂商接管、`review_result` 履历、`request_review` 异构审查、档案单价、团队运行回看）；设计稿见 [multi-agent.md](multi-agent.md) |
 | CLI 对话入口 `cli` | 已完成 | 连续对话、流式输出、`/cd` 工作区切换、两档权限与命令审批 |
 | Web UI `ui` | 已完成 | Vue 3 + 本机 Node 服务，真实 Agent SSE、工具轨迹、审批、停止、严格归档新对话、只读历史、权限与工作区切换、安全 Markdown，生产静态托管；轨迹抽屉按成员分页签 |
+| 手机转交 `relay` + `bridge` | 已完成 | 连接 Agent Relay：域名解析成 IP 后直连、Ed25519 签名、扫码配对、领取任务并交给本机后端执行、转发事件与互动、回传结果和文件；见 README 的「手机转交」一节 |
 | 沙箱 `sandbox` | 暂缓 | 强隔离延后，当前命令权限不构成安全边界 |
 | 内置 MCP / Skill | 已完成 | `SKILL.md` 索引与 `read_skill`、本地 stdio MCP 发现调用、权限过滤和连接生命周期；远程 MCP 预留 |
 
@@ -195,6 +204,7 @@ src/
 ### Web UI
 
 - `npm run ui` 构建后端与 Vue 并启动 `http://127.0.0.1:3210`；仅监听本机，生产服务器直接托管 `dist/ui/web/`，密钥、文件和 SQLite 不进入浏览器。开发模式使用 `npm run ui:api` 与 `npm run ui:dev`，Vite 将 `/api` 代理到 3210。
+- 桥接通道（手机转交）：`POST /api/bridge/runs` 由桥接进程调用，按对话 ID 运行，不经过页面。`new_conversation: true` 新建对话，`conversation_id` 切换到指定的未归档对话；请求的响应是一条 SSE 流，第一条 `conversation_started` 带上新对话的 ID，之后是 `message_delta`、`tool_call`、`tool_result`、`approval_request`、`question_request`，最后一条 `run_end`。回答互动走 `POST /api/bridge/approvals` 与 `/api/bridge/questions`，中止走 `POST /api/bridge/stop`；桥接的连接断开时运行被中止。桥接通道占用会话期间，页面发起任务、新建对话、切换工作区、权限与模式、修改设置都返回 409，`GET /api/state` 里的 `bridge_running` 为 `true`。`MemoryService.openConversation` 与 `switchConversation` 负责新建与切换对话。
 - 本地 API 提供 state、permission、team-mode、chat/new、runs、runs/stop、approvals、directories、workspace、history、history/:id/messages、settings/llm（含 settings/llm/probe 模型探测：用提交的配置发一条极小的流式请求，返回可用性、耗时、思考与用量，不落盘，Key 留空沿用已保存的）和 settings/team（读写模型档案列表、主管档案与并发上限）；state 返回主管档案的真实模型名，以及 `teamMode`（是否已进入多 Agent 模式，默认 false）和 `teamAvailable`（会话是否具备团队能力）。`POST /api/runs` 校验可选五档 effort，非法值返回 400，并通过 SSE 转发真实文本增量、思考增量（`thinking_delta`）、工具调用/结果、审批请求与用量；每个事件都带 `agentId`（主管为 `lead`），并新增 `agent_spawned`、`agent_status`、`team_message` 三种团队事件；单会话同时只执行一个任务，断连和停止都会取消运行并清理待审批。新建归档与运行启动在服务端互斥，重复归档返回 409。
 - 前端保留连续对话、实际工作区、工具轨迹（聊天里的调用卡片直接显示命令或路径与状态，展开看完整输入输出）、人工审批、停止、新对话、两档权限与主题切换；已移除 mock、模拟思考、产物预览、工具管理占位和完全开放模式。模型返回的真实思考内容实时流式显示在对应回复或工具调用之前：思考期间自动展开并显示「思考中…」，结束后自动收起为「思考过程」，可点击重新展开；只读历史暂不展示思考内容。任务在跑但模型还没给出可见内容时（刚发送、工具结果刚回来、思考刚结束）显示带呼吸动效的灯泡「思考中…」占位，思考块流式展示期间图标同样有动效，均遵守 reduced-motion。任务出错时，系统提示下方会展示上游返回的错误 JSON（可选中复制，测试连接失败时同样显示）。新对话成功完成严格归档后才重置后端上下文与本地消息，请求期间防止重复提交，失败保留当前页面。
 - 左上角历史按钮打开独立两栏只读弹窗，支持全部归档和消息分页、空标题兜底；历史助手消息复用安全 Markdown，工具消息使用摘要。没有输入框、审批、恢复或历史写入操作，历史状态不进入实时 `msgs/steps/tokens`，可在 Agent 运行时查看。
@@ -206,6 +216,8 @@ src/
 - 输入区已改为真实多行 composer：Enter 发送、Shift+Enter 换行、IME 合成不误发，权限与推理强度位于工具栏。`EffortSlider` 提供低/中/高/极高/Max/Ultra 六档、恢复默认、拖动吸附、点击轨道和键盘操作；Max/Ultra 使用星空渐变、星点闪烁与流光，动画遵守 reduced-motion。默认高档并通过 localStorage 保存本地偏好，损坏或不可用时回退高档；每次运行使用发送前快照，Ultra 仅改变视觉并发送 `max`，运行或归档时禁止调整。模型名只显示在输入框底栏，弹层里不重复显示，不提供模型切换。`src/ui/demo/effort-slider.html` 仍保留为独立原型，不参与构建。
 
 ## 已验证能力
+
+手机转交：35 个测试文件共 204 项通过（新增 Relay 客户端 10 项、桥接通道 4 项、任务执行器 8 项、主循环 7 项），TypeScript 类型检查与后端构建通过。用本机配置的真实模型（DeepSeek）做过一次端到端联调：在本机临时启动一份 Relay（前面加一层 HTTPS），桥接经 HTTPS 连接并完成配对；手机端用脚本模拟，带附件创建会话后，桥接领取任务，模型读取下载到 `inbox/` 的附件、生成报告并按 `[交付文件]` 约定交付，手机下载到的文件内容正确；同一会话的第二个任务落在同一条本机对话里，模型直接沿用了上一个任务读到的数据；是非题先用文字回答被本机拒绝后，桥接带着原因重新发问，改用布尔值回答后任务继续。联调没有用到真实的 `enco` App，也没有连接线上的 `my.her3.xyz` 执行完整任务（只验证到 `/health`），界面在桥接通道占用期间的提示没有在浏览器里核对。
 
 群聊界面：30 个测试文件共 170 项通过（新增时间线构造、@ 高亮、空回复过滤、回放角色名）。上一次（P4 成长）：29 个测试文件共 163 项通过，TypeScript 类型检查、后端生产构建与前端构建通过。新增覆盖：评价写入履历（费用估算、介入次数、重复与未结束拒绝、污染标记、reviewer 校验）、履历汇总与提示文本、异构审查（不同厂商优先、只读工具、带报告的任务说明、污染传递、各种拒绝）、团队运行回放与前端回放视图、档案单价与 `modelInfos`、`escalate` 按档位、总墙钟预算、预估耗时定时检查、暂停期间的 hint。用真实模型（本机配置的 DeepSeek）在临时目录和临时工作区里跑通一次端到端：主管派成员读文件并交付、`request_review` 派只读审查员核对、`review_result` 评价并记下审查员与采纳情况，履历随后能汇总；历史回看接口返回完整的运行、成员、轨迹、评价和频道消息；用临时数据库在浏览器里核对了「团队回看」的成员页签、步骤配对、评价与频道页签，以及设置里档案信息与单价的编辑与保存。
 
