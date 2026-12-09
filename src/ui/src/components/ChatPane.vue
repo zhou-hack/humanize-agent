@@ -28,7 +28,7 @@ const props = defineProps({
   leadModel: { type: String, default: '' }
 })
 const emit = defineEmits([
-  'send', 'stop', 'send-now', 'retry', 'edit', 'decide', 'answer', 'open-side', 'toggle-trace', 'fork',
+  'send', 'stop', 'send-now', 'retry', 'edit', 'decide', 'answer', 'open-side', 'toggle-trace', 'fork', 'resume',
   'update:mode', 'update:effort', 'select-workspace', 'history-more', 'history-retry', 'open-relay'
 ])
 
@@ -212,7 +212,8 @@ defineExpose({
     </div>
 
     <div v-else class="ro">
-      只读历史对话，不能继续或修改
+      历史对话
+      <button class="btn" @click="emit('resume')">继续这条对话</button>
       <button class="btn" @click="emit('fork')">基于此对话开启新对话</button>
     </div>
   </section>

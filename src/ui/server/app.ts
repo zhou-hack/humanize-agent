@@ -221,7 +221,8 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
         const before = beforeValue === null || beforeId === null
           ? undefined
           : { lastMessageAt: integerParam(url, 'before', 0, 0, Number.MAX_SAFE_INTEGER), id: beforeId }
-        const rows = options.memory.store.listClosedConversations({ limit: limit + 1, ...(before ? { before } : {}) })
+        // 进行中的对话也列出来：手机发来的对话会一直保持进行中，只列已归档的会看不到它们
+        const rows = options.memory.store.listAllConversations({ limit: limit + 1, ...(before ? { before } : {}) })
         const hasMore = rows.length > limit
         const conversations = rows.slice(0, limit)
         const last = conversations.at(-1)
@@ -501,6 +502,17 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
         }
         run.subscribers.add(response)
         response.on('close', () => run.subscribers.delete(response))
+        return
+      }
+      // 把一条历史对话设为当前对话，之后可以在里面继续发消息；已归档的对话会重新打开
+      const chatOpenMatch = /^\/api\/chat\/open\/([^/]+)$/.exec(url.pathname)
+      if (chatOpenMatch && request.method === 'POST') {
+        if (active || runStarting || archiving || bridgeRun || bridgeStarting) {
+          throw new HttpError(409, '任务运行或归档期间不能切换对话')
+        }
+        const target = decodeURIComponent(chatOpenMatch[1] as string)
+        if (!(await options.memory.switchConversation?.(target))) throw new HttpError(404, '对话不存在')
+        sendJson(response, 200, await state())
         return
       }
       if (url.pathname === '/api/chat/new' && request.method === 'POST') {

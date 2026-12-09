@@ -15,7 +15,7 @@ import { useToast } from './composables/useToast'
 const {
   msgs, steps, agents, channel, activeMembers, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy,
   workspace, liveTitle, queue, conversationId, restoreConversation, teamMode, teamAvailable, phoneRunning,
-  initialize, setMode, setTeamMode, run, rewind, sendNow, stop, decide, answerQuestion, changeWorkspace, newChatIn,
+ initialize, setMode, setTeamMode, run, rewind, sendNow, stop, decide, answerQuestion, changeWorkspace, newChatIn, resumeChat,
   loadChannel, refreshPhoneRunning, takeReturnedText
 } = useAgentRun()
 const history = useHistory()
@@ -124,6 +124,7 @@ async function guard(action, failure) {
 }
 
 let initialized = false
+let historyTimer = undefined
 const onHashChange = () => openFromHash()
 
 // URL hash 记录正在查看的历史对话（#/<uuid>），刷新后据此回到该对话
@@ -173,12 +174,15 @@ onMounted(async () => {
   await history.load()
   await openFromHash(true)
   initialized = true
+  // 每 1 秒重新读取对话列表：手机发来的新对话、别处新建的对话会自动出现
+  historyTimer = setInterval(() => { void history.load() }, 1000)
   const id = urlId.value
   if (id && id !== idFromHash()) window.history.replaceState(null, '', `#/${encodeURIComponent(id)}`)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onShortcut)
   window.removeEventListener('hashchange', onHashChange)
+  clearInterval(historyTimer)
 })
 
 function onShortcut(event) {
@@ -268,6 +272,13 @@ async function openHistory(conversation) {
   }
   searchOpen.value = false
   await history.open(conversation)
+}
+
+async function resumeFromHistory() {
+  const source = history.selected.value
+  if (!source) return
+  const resumed = await guard(() => resumeChat(source.id), '继续对话失败')
+  if (resumed) history.close()
 }
 
 function openLive() {
@@ -364,6 +375,7 @@ async function handleRemove(conversation) {
       @open-side="sideClosed = false"
       @toggle-trace="traceOpen = !traceOpen"
       @fork="forkFromHistory"
+      @resume="resumeFromHistory"
       @update:mode="handleMode"
       @update:effort="value => effort = value"
       @select-workspace="handleWorkspace"

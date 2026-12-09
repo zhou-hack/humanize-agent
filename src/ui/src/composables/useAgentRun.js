@@ -615,6 +615,15 @@ export function useAgentRun() {
     }
   }
 
+  /** 继续一条历史对话：它成为当前对话，之后的消息都追加在它后面。 */
+  async function resumeChat(id) {
+    if (running.value) return false
+    const state = await postJson(`/api/chat/open/${encodeURIComponent(id)}`)
+    resetLocal()
+    applyState(state)
+    return true
+  }
+
   async function newChatIn(path) {
     if (!(await newChat())) return false
     if (path && path !== workspace.value) await changeWorkspace(path)
@@ -732,7 +741,7 @@ export function useAgentRun() {
     msgs, steps, agents, channel, activeMembers, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy, workspace,
     defaultWorkspace, liveTitle, queue, teamMode, teamAvailable, phoneRunning,
     conversationId, restoreConversation,
-    initialize, setMode, setTeamMode, run, rewind, sendNow, stop, decide, answerQuestion, changeWorkspace, newChat, newChatIn,
+    initialize, setMode, setTeamMode, run, rewind, sendNow, stop, decide, answerQuestion, changeWorkspace, newChat, newChatIn, resumeChat,
     loadChannel, refreshPhoneRunning, takeReturnedText
   }
 }

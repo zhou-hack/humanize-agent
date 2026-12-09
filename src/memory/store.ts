@@ -137,6 +137,26 @@ export class MemoryStore {
       .all().map(mapConversation)
   }
 
+  /** 进行中和已归档的对话都列出，按最近一条消息的时间倒序。 */
+  listAllConversations(options: {
+    limit: number
+    before?: { lastMessageAt: number; id: string }
+  }): Conversation[] {
+    const conditions: string[] = []
+    const parameters: Array<string | number> = []
+    if (options.before) {
+      conditions.push('(last_message_at < ? OR (last_message_at = ? AND id < ?))')
+      parameters.push(options.before.lastMessageAt, options.before.lastMessageAt, options.before.id)
+    }
+    parameters.push(options.limit)
+    return this.db.prepare(`
+      SELECT * FROM conversations
+      ${conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''}
+      ORDER BY last_message_at DESC, id DESC
+      LIMIT ?
+    `).all(...parameters).map(mapConversation)
+  }
+
   listClosedConversations(options: {
     limit: number
     before?: { lastMessageAt: number; id: string }
@@ -161,6 +181,11 @@ export class MemoryStore {
     if (result.changes === 0) {
       throw new ToolError('not_found', '会话不存在')
     }
+  }
+
+  /** 重新打开一条已归档的对话，之后可以继续在里面发消息。 */
+  reopenConversation(id: string): void {
+    this.db.prepare("UPDATE conversations SET status = 'active' WHERE id = ?").run(id)
   }
 
   setConversationWorkspace(id: string, workspace: string): void {
