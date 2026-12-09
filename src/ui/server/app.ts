@@ -35,7 +35,10 @@ type UiSession = Pick<CliSession, 'run' | 'snapshot' | 'cd' | 'setPermission' | 
   & Partial<Pick<CliSession, 'resetContext' | 'setTeamMode' | 'postTeamMessage' | 'teamChannel' | 'teamHistory'>>
 
 export interface UiRuntimeOptions {
-  memory: Pick<MemoryService, 'startNewConversation' | 'store' | 'currentConversationId'>
+  memory: Pick<
+    MemoryService,
+    'startNewConversation' | 'store' | 'currentConversationId' | 'openConversation' | 'switchConversation'
+  >
   createSession: (
     requestApproval: CommandApprovalHandler,
     askUser: AskUserHandler
@@ -74,9 +77,27 @@ class HttpError extends Error {
   }
 }
 
+/** 桥接通道的一次运行：请求保持打开，运行期间的事件与互动请求都写回这条响应。 */
+interface BridgeRun {
+  controller: AbortController
+  /** 本机对话 ID。 */
+  conversationId: string
+  text: string
+  response: ServerResponse
+  /** 运行结束后写回的最终结果。 */
+  result?: { status: 'done' | 'aborted' | 'error'; text: string; message?: string }
+  pendingApprovals: Map<string, (approved: boolean) => void>
+  pendingQuestions: Map<string, {
+    questions: AskUserQuestion[]
+    resolve: (response: Awaited<ReturnType<AskUserHandler>>) => void
+  }>
+}
+
 export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRuntime> {
   let active: ActiveRun | undefined
   let runStarting = false
+  let bridgeRun: BridgeRun | undefined
+  let bridgeStarting = false
   let archiving = false
   let pickingDirectory = false
   let probingLlm = false
@@ -98,6 +119,13 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
     pendingQuestions.clear()
   }
   const requestApproval: CommandApprovalHandler = (request: CommandApprovalRequest, context) => {
+    // 桥接通道（手机发来的任务）在运行：互动请求写回桥接，由桥接转发到手机
+    const bridged = bridgeRun
+    if (bridged) {
+      const approvalId = randomUUID()
+      writeEvent(bridged.response, 'approval_request', { approvalId, ...request, agentId: context.agentId })
+      return new Promise<boolean>((resolve) => { bridged.pendingApprovals.set(approvalId, resolve) })
+    }
     if (!active) return Promise.resolve(false)
     const approvalId = randomUUID()
     // agentId 标明是主管还是哪个成员发起的审批
@@ -107,12 +135,25 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
     })
   }
   const askUser: AskUserHandler = (request) => {
+    const bridged = bridgeRun
+    if (bridged) {
+      const questionId = randomUUID()
+      writeEvent(bridged.response, 'question_request', { questionId, ...request })
+      return new Promise((resolve) => { bridged.pendingQuestions.set(questionId, { questions: request.questions, resolve }) })
+    }
     if (!active) return { status: 'dismissed' }
     const questionId = randomUUID()
     publish('question_request', { questionId, ...request })
     return new Promise((resolve) => {
       pendingQuestions.set(questionId, { questions: request.questions, resolve })
     })
+  }
+  const rejectBridgeInteractions = (): void => {
+    if (!bridgeRun) return
+    for (const resolve of bridgeRun.pendingApprovals.values()) resolve(false)
+    for (const pending of bridgeRun.pendingQuestions.values()) pending.resolve({ status: 'dismissed' })
+    bridgeRun.pendingApprovals.clear()
+    bridgeRun.pendingQuestions.clear()
   }
   const session = await options.createSession(requestApproval, askUser)
   const staticRoot = options.staticRoot ?? DEFAULT_STATIC_ROOT
@@ -137,6 +178,8 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
     logo: options.llmProfiles ? await leadLogo(options.llmProfiles.leadView().model, logos, logoDirectory) : null,
     conversation_id: options.memory.currentConversationId,
     running: active !== undefined || runStarting,
+    // 桥接通道（手机发来的任务）正在占用会话；此时页面发起任务会返回 409
+    bridge_running: bridgeRun !== undefined,
     active_run: active ? { text: active.text, base_messages: active.baseMessages } : null
   })
 
@@ -280,7 +323,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
           return
         }
         if (request.method === 'PUT') {
-          if (active || runStarting) throw new HttpError(409, '任务运行期间不能修改模型配置')
+          if (active || runStarting || bridgeRun) throw new HttpError(409, '任务运行期间不能修改模型配置')
           const body = await readJson(request)
           try {
             const view = await options.llmProfiles.update(body)
@@ -299,7 +342,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
           return
         }
         if (request.method === 'PUT') {
-          if (active || runStarting) throw new HttpError(409, '任务运行期间不能修改模型配置')
+          if (active || runStarting || bridgeRun) throw new HttpError(409, '任务运行期间不能修改模型配置')
           const body = await readJson(request)
           try {
             const view = await options.llmProfiles.updateLead(body)
@@ -371,7 +414,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
         return
       }
       if (url.pathname === '/api/workspace' && request.method === 'POST') {
-        if (active) throw new HttpError(409, '任务运行期间不能切换工作区')
+        if (active || bridgeRun) throw new HttpError(409, '任务运行期间不能切换工作区')
         const body = await readJson(request)
         if (typeof body.path !== 'string' || !body.path.trim()) {
           throw new HttpError(400, 'path 不能为空')
@@ -383,7 +426,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
         return
       }
       if (url.pathname === '/api/permission' && request.method === 'POST') {
-        if (active) throw new HttpError(409, '任务运行期间不能切换权限')
+        if (active || bridgeRun) throw new HttpError(409, '任务运行期间不能切换权限')
         const body = await readJson(request)
         const mode = body.mode
         if (mode !== 'workspace' && mode !== 'approval') {
@@ -396,7 +439,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
         return
       }
       if (url.pathname === '/api/team-mode' && request.method === 'POST') {
-        if (active || runStarting) throw new HttpError(409, '任务运行期间不能切换多 Agent 模式')
+        if (active || runStarting || bridgeRun) throw new HttpError(409, '任务运行期间不能切换多 Agent 模式')
         if (!session.setTeamMode) throw new HttpError(501, '当前会话不支持多 Agent 模式')
         const body = await readJson(request)
         if (typeof body.enabled !== 'boolean') {
@@ -446,7 +489,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
         return
       }
       if (url.pathname === '/api/chat/new' && request.method === 'POST') {
-        if (active || runStarting || archiving) {
+        if (active || runStarting || archiving || bridgeRun || bridgeStarting) {
           throw new HttpError(409, '任务运行或归档期间不能新建对话')
         }
         archiving = true
@@ -499,7 +542,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
         return
       }
       if (url.pathname === '/api/runs' && request.method === 'POST') {
-        if (active || runStarting || archiving) {
+        if (active || runStarting || archiving || bridgeRun || bridgeStarting) {
           throw new HttpError(409, '已有任务正在执行或归档')
         }
         runStarting = true
@@ -538,6 +581,22 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
         }
         return
       }
+      // ---- 桥接通道：独立的桥接进程把手机发来的任务交给这里按对话 ID 执行 ----
+      const bridgeMatch = /^\/api\/bridge\/([a-z-]+)(?:\/([^/]+))?$/.exec(url.pathname)
+      if (bridgeMatch) {
+        await handleBridge(bridgeMatch[1] as string, bridgeMatch[2], request, response, {
+          memory: options.memory,
+          session,
+          getRun: () => bridgeRun,
+          setRun: (run) => { bridgeRun = run },
+          starting: () => bridgeStarting,
+          setStarting: (value) => { bridgeStarting = value },
+          busy: () => active !== undefined || runStarting || archiving,
+          rejectBridge: rejectBridgeInteractions,
+          recordWorkspace
+        })
+        return
+      }
       if (url.pathname.startsWith('/api/')) {
         throw new HttpError(404, 'API 不存在')
       }
@@ -559,6 +618,8 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
     close: () => closePromise ??= (async () => {
       active?.controller.abort()
       rejectPendingApprovals()
+      bridgeRun?.controller.abort()
+      rejectBridgeInteractions()
       server.closeAllConnections()
       await new Promise<void>((resolve, reject) => {
         server.close((error) => {
@@ -571,6 +632,213 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
       })
       await session.close()
     })()
+  }
+}
+
+interface BridgeHandleOptions {
+  /** 记忆服务；没有对话切换能力时桥接通道不可用。 */
+  memory: UiRuntimeOptions['memory']
+  session: UiSession
+  getRun: () => BridgeRun | undefined
+  setRun: (run: BridgeRun | undefined) => void
+  starting: () => boolean
+  setStarting: (value: boolean) => void
+  busy: () => boolean
+  /** 桥接通道的互动请求全部作废。 */
+  rejectBridge: () => void
+  recordWorkspace: () => void
+}
+
+/**
+ * 桥接通道：`POST /api/bridge/runs` 按本机对话 ID 运行，整个响应是一条 SSE 流，
+ * 事件与页面通道相同，最后一条是 `run_end`。
+ */
+async function handleBridge(
+  action: string,
+  _argument: string | undefined,
+  request: IncomingMessage,
+  response: ServerResponse,
+  options?: BridgeHandleOptions
+): Promise<void> {
+  if (!options) throw new HttpError(501, '当前不支持桥接通道')
+  const method = request.method
+  if (action === 'runs' && method === 'POST') {
+    if (options.busy() || options.starting()) {
+      throw new HttpError(409, '已有任务正在执行')
+    }
+    const body = await readJson(request)
+    if (typeof body.text !== 'string' || !body.text.trim()) throw new HttpError(400, 'text 不能为空')
+    if (body.conversation_id !== undefined && (typeof body.conversation_id !== 'string' || !body.conversation_id)) {
+      throw new HttpError(400, 'conversation_id 无效')
+    }
+    if (body.new_conversation !== undefined && typeof body.new_conversation !== 'boolean') {
+      throw new HttpError(400, 'new_conversation 必须是布尔值')
+    }
+    const effort = parseEffort(body.effort)
+    options.setStarting(true)
+    try {
+      const conversationId = await selectConversation(options.memory, body)
+      await runBridgeAgent({
+        text: body.text.trim(),
+        conversationId,
+        newConversation: body.new_conversation === true,
+        effort,
+        response,
+        session: options.session,
+        getRun: options.getRun,
+        setRun: options.setRun,
+        rejectBridge: options.rejectBridge,
+        recordWorkspace: options.recordWorkspace
+      })
+    } finally {
+      options.setStarting(false)
+    }
+    return
+  }
+  if (action === 'approvals' && method === 'POST') {
+    const body = await readJson(request)
+    if (typeof body.id !== 'string' || typeof body.approved !== 'boolean') {
+      throw new HttpError(400, '审批参数无效')
+    }
+    const run = options.getRun()
+    const resolve = run?.pendingApprovals.get(body.id)
+    if (!resolve) throw new HttpError(404, '审批请求不存在或已处理')
+    run?.pendingApprovals.delete(body.id)
+    resolve(body.approved)
+    sendJson(response, 200, { ok: true })
+    return
+  }
+  if (action === 'questions' && method === 'POST') {
+    const body = await readJson(request)
+    if (typeof body.id !== 'string') throw new HttpError(400, '问题参数无效')
+    const run = options.getRun()
+    const pending = run?.pendingQuestions.get(body.id)
+    if (!pending) throw new HttpError(404, '问题不存在或已处理')
+    if (body.dismissed === true) {
+      run?.pendingQuestions.delete(body.id)
+      pending.resolve({ status: 'dismissed' })
+    } else {
+      let answers
+      try {
+        answers = normalizeAnswers(pending.questions, body.answers)
+      } catch (error) {
+        throw new HttpError(400, error instanceof Error ? error.message : '答案无效')
+      }
+      run?.pendingQuestions.delete(body.id)
+      pending.resolve({ status: 'answered', answers })
+    }
+    sendJson(response, 200, { ok: true })
+    return
+  }
+  if (action === 'stop' && method === 'POST') {
+    const run = options.getRun()
+    if (run) run.controller.abort()
+    options.rejectBridge()
+    sendJson(response, 200, { stopped: run !== undefined })
+    return
+  }
+  throw new HttpError(404, '桥接接口不存在')
+}
+
+/**
+ * 决定这次运行写哪条对话：
+ * - `new_conversation: true`：新建一条对话并切换过去；
+ * - `conversation_id`：切换到这条未归档的对话（续聊），已归档或不存在时返回 404；
+ * - 都没有：沿用当前对话，当前没有进行中的对话时新建一条。
+ */
+async function selectConversation(
+  memory: UiRuntimeOptions['memory'],
+  body: Record<string, unknown>
+): Promise<string> {
+  if (body.new_conversation === true) return openConversation(memory)
+  const conversationId = body.conversation_id as string | undefined
+  if (conversationId !== undefined) {
+    if (!(await memory.switchConversation?.(conversationId))) throw new HttpError(404, '对话不存在或已归档')
+    return conversationId
+  }
+  return memory.currentConversationId ?? openConversation(memory)
+}
+
+/** 新建一条对话并切换过去；记忆服务不支持时桥接通道不可用。 */
+async function openConversation(memory: UiRuntimeOptions['memory']): Promise<string> {
+  const id = await memory.openConversation?.()
+  if (!id) throw new HttpError(501, '当前不支持桥接通道')
+  return id
+}
+
+interface RunBridgeOptions {
+  text: string
+  conversationId: string
+  /** 新建的对话：流的第一条事件带上 ID，桥接据此向 Relay 上报 context_created。 */
+  newConversation: boolean
+  effort?: AgentRunOptions['effort']
+  response: ServerResponse
+  session: UiSession
+  getRun: () => BridgeRun | undefined
+  setRun: (run: BridgeRun | undefined) => void
+  rejectBridge: () => void
+  recordWorkspace: () => void
+}
+
+async function runBridgeAgent(options: RunBridgeOptions): Promise<void> {
+  const { response, session } = options
+  response.writeHead(200, SSE_HEADERS)
+  response.flushHeaders()
+  if (options.newConversation) writeEvent(response, 'conversation_started', { conversation_id: options.conversationId })
+
+  const run: BridgeRun = {
+    controller: new AbortController(),
+    conversationId: options.conversationId,
+    text: options.text,
+    response,
+    pendingApprovals: new Map(),
+    pendingQuestions: new Map()
+  }
+  options.setRun(run)
+  // 桥接断开（进程退出、连接中断）即中止任务，不在后台留下没人接收结果的工作
+  response.on('close', () => { run.controller.abort() })
+
+  let outcome: NonNullable<BridgeRun['result']>
+  try {
+    const result = await session.run({
+      text: options.text,
+      ...(options.effort !== undefined ? { effort: options.effort } : {}),
+      signal: run.controller.signal,
+      onEvent: (event) => {
+        const mapped = mapAgentEvent(event)
+        if (mapped) writeEvent(response, mapped.event, mapped.data)
+      }
+    })
+    outcome = { status: 'done', text: result.text }
+  } catch (error) {
+    outcome = {
+      status: run.controller.signal.aborted ? 'aborted' : 'error',
+      text: '',
+      message: error instanceof Error ? error.message : '执行失败'
+    }
+  } finally {
+    options.rejectBridge()
+    options.recordWorkspace()
+    options.setRun(undefined)
+  }
+  writeEvent(response, 'run_end', {
+    status: outcome.status,
+    conversation_id: run.conversationId,
+    text: outcome.text,
+    ...(outcome.message ? { message: outcome.message } : {})
+  })
+  if (!response.writableEnded) response.end()
+}
+function mapAgentEvent(event: AgentEvent): { event: string; data: unknown } | undefined {
+  switch (event.type) {
+    case 'text_delta':
+      return { event: 'message_delta', data: { agentId: event.agentId, text: event.text } }
+    case 'tool_call':
+      return { event: 'tool_call', data: { agentId: event.agentId, callId: event.call.id, name: event.call.name, args: event.call.arguments } }
+    case 'tool_result':
+      return { event: 'tool_result', data: { agentId: event.agentId, callId: event.toolUseId, result: event.result } }
+    default:
+      return undefined
   }
 }
 

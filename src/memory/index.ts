@@ -108,6 +108,33 @@ export class MemoryService {
     }
   }
 
+  /**
+   * 新建一条对话并切换过去，不归档原来的对话（归档要调用模型做总结）。
+   * 返回新对话的 ID。
+   */
+  async openConversation(): Promise<string> {
+    await this.initialize()
+    return this.serializeSession(async () => {
+      const conversation = this.store.createConversation(this.now())
+      this.currentId = conversation.id
+      return conversation.id
+    })
+  }
+
+  /**
+   * 切换到一条已有的对话，之后的运行读写这条对话。只接受未归档的对话；
+   * 返回是否切换成功。
+   */
+  async switchConversation(conversationId: string): Promise<boolean> {
+    await this.initialize()
+    return this.serializeSession(async () => {
+      const conversation = this.store.findConversation(conversationId)
+      if (!conversation || conversation.status !== 'active') return false
+      this.currentId = conversation.id
+      return true
+    })
+  }
+
   async close(): Promise<void> {
     try {
       await this.summaries.close()
