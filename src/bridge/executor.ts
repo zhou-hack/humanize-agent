@@ -8,7 +8,7 @@ import {
   type RelayFile,
   type RelayTask
 } from '../relay/client.js'
-import { answerInteraction, runAgent, type BridgeEvent } from './agent.js'
+import { AgentError, answerInteraction, runAgent, type BridgeEvent } from './agent.js'
 
 /** 每隔多久续租一次；Relay 的任务租约是 120 秒。 */
 const LEASE_RENEW_MS = 30_000
@@ -78,6 +78,8 @@ export class TaskExecutor {
 
     // 互动请求：本机互动 ID → Relay 事件 ID
     const interactions = new Map<string, number>()
+    // 本机提问 ID → 提问的原始内容；手机的回答被拒绝时用它重新发出提问
+    const questions = new Map<string, { title?: string; questions: unknown }>()
     const answered = new Set<number>()
     let responseCursor = 0
     let outcome: TaskOutcome = { status: 'failed', text: '', fileIds: [], reason: '任务意外结束' }
@@ -133,7 +135,20 @@ export class TaskExecutor {
         } else if (response.dismissed === true) {
           await answerInteraction(agentBaseUrl, 'questions', { id: localId, dismissed: true })
         } else {
-          await answerInteraction(agentBaseUrl, 'questions', { id: localId, answers: response.answers })
+          try {
+            await answerInteraction(agentBaseUrl, 'questions', { id: localId, answers: response.answers })
+          } catch (error) {
+            // 本机拒绝了这次回答（格式不对、选项外取值等）：手机看不到错误原因，
+            // 把同一个提问重新发一遍并说明原因，等手机重新回答
+            const question = questions.get(localId)
+            if (!question) throw error
+            const { event_id } = await event('question_request', {
+              title: [question.title, `上一次的回答未被接受：${error instanceof AgentError ? error.message : '格式不正确'}`].filter(Boolean).join(' · '),
+              questions: question.questions
+            })
+            interactions.set(localId, event_id)
+            this.log(`任务 ${taskId}：手机的回答未被接受，已重新发出提问`)
+          }
         }
       }
     }
@@ -214,6 +229,7 @@ export class TaskExecutor {
                 questions: incoming.questions
               })
               interactions.set(incoming.questionId, event_id)
+              questions.set(incoming.questionId, { ...(incoming.title ? { title: incoming.title } : {}), questions: incoming.questions })
               break
             }
             case 'run_end': {

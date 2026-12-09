@@ -3,6 +3,20 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { agentStatus, DEFAULT_AGENT_BASE_URL } from './agent.js'
 import { Bridge } from './bridge.js'
+import { RelayClient } from '../relay/client.js'
+
+/** 按地址创建 Relay 客户端；地址无效时提示并退出。 */
+function createRelayClient(address: string | undefined): RelayClient {
+  if (!address) return new RelayClient()
+  let url: URL
+  try {
+    url = new URL(address)
+  } catch {
+    throw new Error(`HUMANIZE_RELAY_URL 不是有效的地址：${address}`)
+  }
+  if (url.protocol !== 'https:') throw new Error('HUMANIZE_RELAY_URL 只支持 https 地址')
+  return new RelayClient({ hostname: url.hostname, port: Number(url.port) || 9174 })
+}
 
 async function main(): Promise<void> {
   const envPath = resolve('.env')
@@ -21,6 +35,8 @@ async function main(): Promise<void> {
   }
   const bridge = await Bridge.create({
     agentBaseUrl,
+    // 缺省连接 my.her3.xyz:9174（域名先解析成 IP 再连接）；可用环境变量换成别的 Relay
+    relay: createRelayClient(process.env.HUMANIZE_RELAY_URL),
     // 任务在电脑端界面当前选中的工作区里执行
     workspaceDirectory: async () => {
       const response = await fetch(`${agentBaseUrl}/api/state`, { signal: AbortSignal.timeout(5000) })

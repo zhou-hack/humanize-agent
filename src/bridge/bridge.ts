@@ -139,7 +139,6 @@ export class Bridge {
         continue
       }
       failures = 0
-      this.output(`配对码：${pairing.pairing_code}`)
       await this.showQrImage(pairing.qr_png_base64, pairing.pairing_code)
       const deadline = Date.now() + PAIRING_TTL_MS
       // 配对码 5 分钟内有效：期间轮询进度，手机确认后保存设备 ID
@@ -257,6 +256,8 @@ export class Bridge {
   }
 
   private async showQrImage(pngBase64: string, pairingCode: string): Promise<void> {
+    // 配对码和二维码图片是同一个授权码的两种形式，手机扫码或手动输入都可以
+    this.output(`配对码：${pairingCode}（5 分钟内有效）`)
     if (this.showQr) {
       await this.showQr(pngBase64)
       return
@@ -264,7 +265,7 @@ export class Bridge {
     // 没有提供显示方式时，把二维码存到临时目录并提示路径
     const file = join(tmpdir(), 'humanize-relay-pairing.png')
     await writeFile(file, Buffer.from(pngBase64, 'base64'))
-    this.output(`二维码已保存：${file}\n配对码：${pairingCode}\n请用 enco 扫码配对，5 分钟内有效。`)
+    this.output(`二维码已保存：${file}\n请用 enco 扫码配对。`)
   }
 }
 
