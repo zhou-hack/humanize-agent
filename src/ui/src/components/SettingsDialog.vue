@@ -1,12 +1,13 @@
 <script setup>
 import { computed, nextTick, reactive, ref, watch } from 'vue'
+import RelayPanel from './RelayPanel.vue'
 import {
   getLlmSettings, getSearchSettings, getTeamSettings, probeLlmSettings,
   saveLlmSettings, saveSearchSettings, saveTeamSettings
 } from '../api'
 
 const props = defineProps({ open: Boolean, running: Boolean, firstRun: Boolean })
-const emit = defineEmits(['close', 'saved'])
+const emit = defineEmits(['close', 'saved', 'relay-changed'])
 
 const PROVIDERS = [
   { id: 'anthropic', label: 'Anthropic' },
@@ -548,6 +549,9 @@ const testDraft = () => testProfile({
             <input v-model="searchProxy" class="tx" placeholder="例如 http://127.0.0.1:7897，留空则直连" autocomplete="off">
             <span class="field-h">只用于网页搜索（Tavily 与 Bing），不影响模型请求。国内访问 Tavily 通常需要代理</span>
           </label>
+
+          <!-- 手机转交：Relay 地址、开启与关闭、扫码配对。这部分单独保存，不随下面的「保存并生效」 -->
+          <RelayPanel :open="open" @changed="view => emit('relay-changed', view)" />
 
           <div v-if="probing" class="probe">正在测试…</div>
           <div v-else-if="probeResult?.ok" class="probe ok">

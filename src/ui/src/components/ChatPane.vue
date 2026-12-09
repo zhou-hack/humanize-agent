@@ -29,7 +29,7 @@ const props = defineProps({
 })
 const emit = defineEmits([
   'send', 'stop', 'send-now', 'retry', 'edit', 'decide', 'answer', 'open-side', 'toggle-trace', 'fork',
-  'update:mode', 'update:effort', 'select-workspace', 'history-more', 'history-retry'
+  'update:mode', 'update:effort', 'select-workspace', 'history-more', 'history-retry', 'open-relay'
 ])
 
 const SUGGESTIONS = ['拆解并实现功能', '修复报错', '审阅改动', '解释代码']
@@ -191,6 +191,12 @@ defineExpose({
 
     <div v-if="view !== 'history'" class="dock">
       <h1 class="hero">{{ team ? '想让团队做什么？' : '想让 Agent 做什么？' }}</h1>
+      <!-- 手机发来的任务正在执行：会话被占用，说明这段时间不能在这里发消息 -->
+      <div v-if="composer.phoneBusy" class="phone-busy" role="status">
+        <i class="relay-dot wait"></i>
+        <span>正在处理手机发来的任务，结束后可以继续在这里对话。</span>
+        <button class="link" @click="emit('open-relay')">查看进度</button>
+      </div>
       <Composer
         ref="composerRef"
         v-bind="composer"

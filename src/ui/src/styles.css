@@ -441,6 +441,32 @@ pre{margin:0}
 .toast-enter-active{transition:opacity .18s var(--ease-out),transform .3s var(--ease-spring)}
 .toast-leave-active{transition:opacity .18s,transform .18s}
 
+
+/* ---------- 设置面板里的「手机转交」 ---------- */
+.relay-status{display:flex;align-items:center;gap:8px;font-size:13.5px;flex-wrap:wrap}
+.relay-status .field-h{margin-left:auto}
+.relay-dot{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none}
+.relay-dot.ok{background:var(--ok)}
+.relay-dot.wait{background:var(--warn);animation:relay-blink 1.4s infinite}
+.relay-dot.off{background:var(--muted)}
+@keyframes relay-blink{50%{opacity:.35}}
+/* 空间不够时（窄屏的设置面板）二维码和说明上下排列，说明文字才不会被挤成几列 */
+.relay-qr{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+/* 二维码需要纯白底色才能被手机识别，所以这里不跟随主题 */
+.relay-qr img{width:148px;height:148px;flex:none;border-radius:6px;background:#fff;padding:6px}
+.relay-qr-side{display:flex;flex-direction:column;gap:4px;font-size:13px;min-width:0;flex:1 1 180px}
+.relay-qr-side b{font-weight:600}
+.relay-qr-side span{color:var(--muted);line-height:1.5}
+.relay-qr-side code{font-family:ui-monospace,Consolas,monospace;color:var(--text);background:var(--hover);padding:1px 6px;border-radius:5px}
+.relay-task{display:flex;align-items:center;gap:8px;font-size:13px;padding:8px 10px;border-radius:9px;background:var(--hover)}
+.relay-task.done{color:var(--muted)}
+.relay-task.done .field-h{margin-left:auto}
+.relay-actions{display:flex;align-items:center;gap:12px}
+.relay-actions .link{margin-left:auto}
+/* 聊天区输入框上方：手机任务执行中的提示，与输入框同宽 */
+.phone-busy{width:min(700px,100%);display:flex;align-items:center;gap:8px;margin-bottom:8px;padding:8px 12px;border-radius:10px;background:var(--accent-soft);font-size:13px}
+.phone-busy span{flex:1;min-width:0}
+
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
 }

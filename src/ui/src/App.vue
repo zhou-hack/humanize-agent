@@ -14,9 +14,9 @@ import { useToast } from './composables/useToast'
 
 const {
   msgs, steps, agents, channel, activeMembers, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy,
-  workspace, liveTitle, queue, conversationId, restoreConversation, teamMode, teamAvailable,
+  workspace, liveTitle, queue, conversationId, restoreConversation, teamMode, teamAvailable, phoneRunning,
   initialize, setMode, setTeamMode, run, rewind, sendNow, stop, decide, answerQuestion, changeWorkspace, newChatIn,
-  loadChannel
+  loadChannel, refreshPhoneRunning, takeReturnedText
 } = useAgentRun()
 const history = useHistory()
 const { toggleTheme } = useTheme()
@@ -101,6 +101,8 @@ const groups = computed(() => {
 const composerProps = computed(() => ({
   running: running.value,
   busy: newChatBusy.value,
+  // 手机发来的任务正在执行时会话被占用，输入框暂时不能发送
+  phoneBusy: phoneRunning.value,
   mode: mode.value,
   modeBusy: modeBusy.value,
   workspace: workspace.value,
@@ -207,6 +209,17 @@ function focusSoon() {
 async function handleSend(text) {
   history.close()
   await guard(() => run(text), '发送失败')
+  // 手机发来的任务正在执行：消息没发出去，文字放回输入框
+  const returned = takeReturnedText()
+  if (returned !== '') {
+    chatPane.value?.fill(returned)
+    showToast('正在处理手机发来的任务，结束后再发送')
+  }
+}
+
+// 设置面板里桥接的开关或绑定状态变了：重新读取会话是否被占用
+async function onRelayChanged() {
+  await refreshPhoneRunning()
 }
 
 // 修改某条用户消息并重新生成；重试 = 用原文重新生成
@@ -355,7 +368,8 @@ async function handleRemove(conversation) {
       @update:effort="value => effort = value"
       @select-workspace="handleWorkspace"
       @history-more="history.loadMessages(true)"
-      @history-retry="history.loadMessages(false)" />
+      @history-retry="history.loadMessages(false)"
+      @open-relay="settingsOpen = true" />
 
     <aside class="trace">
       <TraceDrawer
@@ -384,7 +398,8 @@ async function handleRemove(conversation) {
       :running="running"
       :first-run="firstRun"
       @close="settingsOpen = false"
-      @saved="onSettingsSaved" />
+      @saved="onSettingsSaved"
+      @relay-changed="onRelayChanged" />
     <ToastMessage :text="toastText" />
   </div>
 </template>

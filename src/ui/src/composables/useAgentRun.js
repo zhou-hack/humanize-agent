@@ -44,6 +44,10 @@ export function useAgentRun() {
   const defaultWorkspace = ref('')
   // 服务端当前进行中对话的 id，写入 URL 供刷新后恢复
   const conversationId = ref(null)
+  // 手机发来的任务正在执行：这段时间会话被占用，页面上不能发起新任务
+  const phoneRunning = ref(false)
+  // 发送被拒绝时退回的文字，页面据此放回输入框
+  let returnedText = ''
   const liveTitle = computed(() => {
     const first = msgs.value.find(m => m.kind === 'user')
     if (!first) return ''
@@ -505,6 +509,12 @@ export function useAgentRun() {
         running.value = false
         status.value = '待命'
         if (conversationId.value) await restoreConversation(conversationId.value).catch(() => {})
+      } else if (!started && error.status === 409 && phoneBusyMessage(error.message)) {
+        // 手机发来的任务正在执行：请求没被受理。撤回刚加的用户消息，把文字交还给输入框，不重试
+        msgs.value.pop()
+        phoneRunning.value = true
+        returnedText = text
+        result = 'phone-busy'
       } else if (!started && error.status === 409) {
         // 请求没被受理：撤回刚加的用户消息，等一会重发
         msgs.value.pop()
@@ -617,6 +627,7 @@ export function useAgentRun() {
     workspace.value = state.workspace.current_directory
     defaultWorkspace.value = state.workspace.default_directory
     running.value = state.running
+    phoneRunning.value = state.bridge_running === true
     conversationId.value = state.conversation_id ?? null
     teamMode.value = state.teamMode === true
     teamAvailable.value = state.teamAvailable === true
@@ -701,13 +712,34 @@ export function useAgentRun() {
     thinkingEl = null
   }
 
+  /** 取走上一次被退回的文字（发送时手机任务正在执行）；取出后清空。 */
+  function takeReturnedText() {
+    const text = returnedText
+    returnedText = ''
+    return text
+  }
+
+  /** 桥接开关变化后调用：重新读取会话是否正被手机任务占用。 */
+  async function refreshPhoneRunning() {
+    try {
+      phoneRunning.value = (await getState()).bridge_running === true
+    } catch {
+      // 读不到时保留已有的判断
+    }
+  }
+
   return {
     msgs, steps, agents, channel, activeMembers, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy, workspace,
-    defaultWorkspace, liveTitle, queue, teamMode, teamAvailable,
+    defaultWorkspace, liveTitle, queue, teamMode, teamAvailable, phoneRunning,
     conversationId, restoreConversation,
     initialize, setMode, setTeamMode, run, rewind, sendNow, stop, decide, answerQuestion, changeWorkspace, newChat, newChatIn,
-    loadChannel
+    loadChannel, refreshPhoneRunning, takeReturnedText
   }
+}
+
+/** 后端在手机任务执行期间返回 409；是这种原因时返回 true。 */
+function phoneBusyMessage(message) {
+  return typeof message === 'string' && message.includes('手机发来的任务')
 }
 
 function formatOutput(value) {

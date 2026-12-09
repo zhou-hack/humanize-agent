@@ -29,7 +29,9 @@ const props = defineProps({
   /** 多 Agent 模式下仍在运行的成员角色名；运行中发消息时以 @ 开头的会直接进频道 */
   members: { type: Array, default: () => [] },
   /** 群聊（多 Agent 模式）：运行中有成员在干活时，发出的消息都进频道，没有 @ 就是发给所有人 */
-  group: Boolean
+  group: Boolean,
+  /** 手机发来的任务正在执行：会话被占用，这段时间不能发消息 */
+  phoneBusy: Boolean
 })
 const emit = defineEmits(['send', 'stop', 'update:mode', 'update:effort', 'select-workspace'])
 
@@ -41,13 +43,15 @@ const refs = ref([])
 const mention = ref(null)
 const activeIdx = ref(0)
 const items = computed(() => mention.value ? mentionItems(mention.value.query, props.conversations, { skills: props.skills, mcpServers: props.mcpServers, members: props.members }) : [])
-const locked = computed(() => props.running || props.busy)
-const canSend = computed(() => !props.busy && draft.value.trim().length > 0)
+// 手机任务执行时会话被占用：和工作区、权限按钮一样，这段时间都不能操作
+const locked = computed(() => props.running || props.busy || props.phoneBusy)
+const canSend = computed(() => !props.busy && !props.phoneBusy && draft.value.trim().length > 0)
 const modeLabel = computed(() => props.mode === 'workspace' ? '工作区' : '审批')
 // 运行中且有成员：@ 开头的消息直接进频道，不排队；挂了引用卡片时整条消息会排在引用行之后，不会进频道
 const toChannel = computed(() => props.running && props.members.length > 0 && !refs.value.length
   && (props.group || draft.value.trim().startsWith('@')))
 const placeholder = computed(() => {
+  if (props.phoneBusy) return '正在处理手机发来的任务，结束后才能在这里发消息…'
   if (props.group) {
     return props.running && props.members.length
       ? '在群里说点什么…  @成员名 单独发给他，不 @ 发给所有人'
@@ -55,7 +59,10 @@ const placeholder = computed(() => {
   }
   return props.running && props.members.length ? '描述任务…，运行中输入 @成员名 内容 直接发到频道' : '描述任务…，输入 @ 引用模块或历史对话'
 })
-const sendTitle = computed(() => toChannel.value ? '发到频道' : props.running ? '加入队列' : '发送')
+const sendTitle = computed(() => {
+  if (props.phoneBusy) return '正在处理手机发来的任务，请稍候'
+  return toChannel.value ? '发到频道' : props.running ? '加入队列' : '发送'
+})
 
 const MODES = [
   { id: 'workspace', label: '工作区', desc: '文件工具与只读命令直接执行；白名单外命令先经自动安全审核' },

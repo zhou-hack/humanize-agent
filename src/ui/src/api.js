@@ -92,6 +92,32 @@ export async function saveSearchSettings(settings) {
   return expectJson(response)
 }
 
+/** 手机转交：桥接的当前状态（是否开启、是否已配对、配对码与二维码） */
+export async function getRelay() {
+  const response = await fetch('/api/relay')
+  return expectJson(response)
+}
+
+export async function getRelaySettings() {
+  const response = await fetch('/api/relay/settings')
+  return expectJson(response)
+}
+
+export async function saveRelaySettings(settings) {
+  const response = await fetch('/api/relay/settings', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(settings)
+  })
+  return expectJson(response)
+}
+
+/** 开启、关闭桥接，或解除绑定 */
+export async function relayAction(action) {
+  const response = await fetch(`/api/relay/${action}`, { method: 'POST' })
+  return expectJson(response)
+}
+
 export async function renameHistory(id, title) {
   const response = await fetch(`/api/history/${encodeURIComponent(id)}`, {
     method: 'PATCH',
