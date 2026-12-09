@@ -413,6 +413,19 @@ export class RelayClient {
     })
   }
 
+  /**
+   * 把电脑界面上续聊的一条消息同步给 Relay，手机从消息列表里读取。
+   * `contextId` 必须是这个会话绑定的本机对话 ID，否则 Relay 返回 409。
+   */
+  async syncComputerMessage(sessionId: string, contextId: string, role: 'user' | 'assistant', content: string): Promise<void> {
+    await this.request({
+      method: 'POST',
+      path: `/api/v1/sessions/${encodeURIComponent(sessionId)}/computer-messages`,
+      body: Buffer.from(JSON.stringify({ context_id: contextId, role, content }), 'utf8'),
+      headers: { 'Content-Type': 'application/json' }
+    })
+  }
+
   private async request(options: ClientRequestOptions): Promise<RelayHttpResponse> {
     const headers: Record<string, string> = { ...options.headers }
     if (!options.unsigned) {

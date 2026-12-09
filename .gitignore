@@ -44,3 +44,7 @@ src/data/llm-profiles.json.tmp
 src/data/llm-logos/
 src/data/search-settings.json
 src/data/search-settings.json.tmp
+# 电脑界面续聊的同步记录：含对话原文，只在本机使用
+src/data/computer-sync.json
+src/data/computer-sync.json.*
+*.tmp

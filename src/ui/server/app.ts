@@ -19,6 +19,7 @@ import type {
   CommandApprovalRequest
 } from '../../tools/tool_calling/index.js'
 import { normalizeAnswers } from '../../tools/tool_calling/index.js'
+import { ComputerSync } from '../../relay/computer_sync.js'
 import type { LlmProfiles } from './llm_profiles.js'
 import { SettingsError } from './llm_settings.js'
 import { DEFAULT_LOGO_FIT, fitLogo, type LogoFit } from './logo_fit.js'
@@ -55,6 +56,8 @@ export interface UiRuntimeOptions {
   searchConfig?: Pick<SearchConfig, 'view' | 'update'>
   /** 提供后启用「手机转交」接口：Relay 地址设置，以及在界面里开启、关闭桥接。 */
   relay?: Pick<RelayRuntime, 'view' | 'start' | 'stop' | 'unpair'> & { settings: RelaySettings }
+  /** 电脑界面续聊的同步记录；缺省写入 src/data/computer-sync.json。 */
+  computerSync?: ComputerSync
   staticRoot?: string
   /** 模型品牌 logo 所在目录；缺省为 `src/data/llm-logos`。 */
   logoDirectory?: string
@@ -582,6 +585,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
             text: body.text.trim(),
             baseMessages: countMessages(),
             ...(effort !== undefined ? { effort } : {}),
+            computerSync: options.computerSync ?? new ComputerSync(),
             response,
             session,
             setActive: (run) => { active = run },
@@ -924,6 +928,8 @@ function mapAgentEvent(event: AgentEvent): { event: string; data: unknown } | un
 interface RunAgentOptions {
   text: string
   baseMessages: number
+  /** 这个对话由手机发起时，把这一轮的消息记下来，等桥接同步给 Relay。 */
+  computerSync: ComputerSync
   effort?: AgentRunOptions['effort']
   response: ServerResponse
   session: UiSession
@@ -1058,6 +1064,7 @@ async function runAgent(options: RunAgentOptions): Promise<void> {
       usage: result.usage,
       truncated: result.truncated
     })
+    await recordComputerTurn(options.computerSync, result.conversationId, options.text, result.text)
   } catch (error) {
     options.publish('run_end', {
       status: run.controller.signal.aborted ? 'aborted' : 'error',
@@ -1072,6 +1079,25 @@ async function runAgent(options: RunAgentOptions): Promise<void> {
     for (const subscriber of run.subscribers) {
       if (!subscriber.writableEnded) subscriber.end()
     }
+  }
+}
+
+/**
+ * 这个对话由手机发起时，记下电脑界面上这一轮的用户消息和助手回复，
+ * 由桥接进程同步给 Relay；同步失败只记日志，不影响界面上的一轮对话。
+ */
+async function recordComputerTurn(
+  sync: ComputerSync,
+  conversationId: string,
+  userText: string,
+  assistantText: string
+): Promise<void> {
+  try {
+    if (!await sync.sessionIdOf(conversationId)) return
+    await sync.enqueue({ contextId: conversationId, role: 'user', content: userText })
+    if (assistantText.trim()) await sync.enqueue({ contextId: conversationId, role: 'assistant', content: assistantText })
+  } catch (error) {
+    process.stderr.write(`记录电脑界面的消息失败：${error instanceof Error ? error.message : String(error)}\n`)
   }
 }
 

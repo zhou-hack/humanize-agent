@@ -8,6 +8,7 @@ import {
   type RelayFile,
   type RelayTask
 } from '../relay/client.js'
+import type { ComputerSync } from '../relay/computer_sync.js'
 import { AgentError, answerInteraction, runAgent, type BridgeEvent } from './agent.js'
 
 /** 每隔多久续租一次；Relay 的任务租约是 120 秒。 */
@@ -30,6 +31,8 @@ export interface TaskExecutorOptions {
   download?: (fileId: string) => Promise<{ bytes: Buffer; sha256: string | null }>
   /** 读取要交付的文件（绝对路径）；测试时可替换。 */
   readFile?: (path: string) => Promise<Buffer>
+  /** 记下本机对话对应的 Relay 会话，电脑界面续聊时据此把消息同步给手机。 */
+  computerSync?: ComputerSync
   log?: (message: string) => void
 }
 
@@ -184,6 +187,8 @@ export class TaskExecutor {
     try {
       // 新会话：等本机后端建好对话后，把对话 ID 报告给 Relay，之后的任务才能续聊
       let contextReported = false
+      // 续聊的任务已经带着本机对话 ID：先记下对应关系
+      if (task.context_id) await this.options.computerSync?.bindConversation(task.context_id, task.session_id)
       await runAgent(agentBaseUrl, {
         text,
         ...(task.create_context ? { newConversation: true } : { conversationId: task.context_id ?? undefined })
@@ -193,6 +198,7 @@ export class TaskExecutor {
           switch (incoming.type) {
             case 'conversation_started':
               await event('context_created', { context_id: incoming.conversation_id })
+              await this.options.computerSync?.bindConversation(incoming.conversation_id, task.session_id)
               contextReported = true
               break
             case 'message_delta':

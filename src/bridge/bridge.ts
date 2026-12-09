@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { DEFAULT_AGENT_BASE_URL } from './agent.js'
 import { IdentityStore, type DeviceIdentity } from './identity.js'
 import { RelayClient, RelayError, type RelayTask } from '../relay/client.js'
+import { ComputerSync } from '../relay/computer_sync.js'
 import { TaskAbandoned, TaskExecutor, type TaskOutcome } from './executor.js'
 
 /** 通信失败后重试前的等待时间，逐次加长。 */
@@ -32,6 +33,8 @@ export interface BridgeOptions {
   poll?: boolean
   /** 测试用：替换任务执行；缺省用 TaskExecutor 把任务交给本机后端。 */
   executeTask?: (task: RelayTask, signal: AbortSignal) => Promise<TaskOutcome>
+  /** 电脑界面续聊的同步记录；缺省写入 src/data/computer-sync.json。 */
+  computerSync?: ComputerSync
   /** 状态变化时通知界面：配对码、连接状态、任务进度。 */
   onEvent?: (event: BridgeEvent) => void
   /** 各环节的等待时间；缺省值适合命令行，界面里可以调小。 */
@@ -88,6 +91,7 @@ export class Bridge {
   private readonly executeTask: BridgeOptions['executeTask']
   private readonly onEvent: ((event: BridgeEvent) => void) | undefined
   private readonly timing: BridgeTiming
+  private readonly computerSync: ComputerSync
   private identity: DeviceIdentity | undefined
   private status: BridgeStatus = { phase: 'stopped', detail: '' }
 
@@ -101,6 +105,7 @@ export class Bridge {
     this.poll = options.poll ?? true
     this.showQr = options.showQr
     this.executeTask = options.executeTask
+    this.computerSync = options.computerSync ?? new ComputerSync()
     this.onEvent = options.onEvent
     this.timing = { ...DEFAULT_TIMING, ...options.timing }
   }
@@ -253,6 +258,7 @@ export class Bridge {
         if (!this.poll) {
           // 暂停领取：保持心跳，避免 30 秒没有签名请求而显示离线
           await this.relay.heartbeat()
+          await this.syncComputerMessages()
           await sleep(HEARTBEAT_MS, this.signal)
           continue
         }
@@ -261,6 +267,7 @@ export class Bridge {
         failures = 0
         // 之前断开过：现在能正常领取，通信已恢复
         if (this.status.phase === 'paused') this.setStatus('online', '已连接 Relay')
+        await this.syncComputerMessages()
         if (task) {
           await this.runTask(task)
           continue
@@ -296,6 +303,34 @@ export class Bridge {
     if (remaining > 0) await sleep(remaining, this.signal).catch(() => undefined)
   }
 
+  /**
+   * 把电脑界面上续聊的消息同步给 Relay，手机从消息列表里读到它们。
+   * 逐条发送，每成功一条就从待同步列表里移除一条；遇到错误就停在这里，下一轮继续。
+   * 同步失败只记日志，不影响领取手机的任务。
+   */
+  private async syncComputerMessages(): Promise<void> {
+    let sent = 0
+    try {
+      const { sessions, pending } = await this.computerSync.load()
+      for (const message of pending) {
+        const sessionId = sessions[message.contextId]
+        // 找不到对应的会话：停止在这一条，等映射写入后下一轮再同步
+        if (!sessionId) break
+        await this.relay.syncComputerMessage(sessionId, message.contextId, message.role, message.content)
+        sent += 1
+      }
+    } catch (error) {
+      if (sent === 0) this.log(`同步电脑界面的消息失败：${describe(error)}；稍后重试`)
+    }
+    if (sent > 0) {
+      try {
+        await this.computerSync.remove(sent)
+      } catch (error) {
+        this.log(`更新同步记录失败：${describe(error)}`)
+      }
+    }
+  }
+
   private async runTask(task: RelayTask): Promise<void> {
     this.onEvent?.({ type: 'task_started', taskId: task.task_id, title: task.title })
     const log = (message: string): void => { this.log(message) }
@@ -303,6 +338,7 @@ export class Bridge {
       relay: this.relay,
       agentBaseUrl: this.agentBaseUrl,
       workspaceDirectory: await this.workspaceDirectory(),
+      computerSync: this.computerSync,
       log
     }).execute(target, signal))
     let outcome: TaskOutcome
