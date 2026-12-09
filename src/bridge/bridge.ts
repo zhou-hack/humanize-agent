@@ -32,7 +32,41 @@ export interface BridgeOptions {
   poll?: boolean
   /** 测试用：替换任务执行；缺省用 TaskExecutor 把任务交给本机后端。 */
   executeTask?: (task: RelayTask, signal: AbortSignal) => Promise<TaskOutcome>
+  /** 状态变化时通知界面：配对码、连接状态、任务进度。 */
+  onEvent?: (event: BridgeEvent) => void
+  /** 各环节的等待时间；缺省值适合命令行，界面里可以调小。 */
+  timing?: Partial<BridgeTiming>
 }
+
+export interface BridgeTiming {
+  /** 查询配对进度的间隔。 */
+  pairingPollMs: number
+  /** 空轮询之间的最小间隔。 */
+  minPollIntervalMs: number
+  /** 通信失败后重试前的等待时间，逐次加长。 */
+  backoffMs: number[]
+}
+
+const DEFAULT_TIMING: BridgeTiming = {
+  pairingPollMs: 2_000,
+  minPollIntervalMs: MIN_POLL_INTERVAL_MS,
+  backoffMs: POLL_BACKOFF_MS
+}
+
+/** 桥接推给界面的通知。 */
+export type BridgeEvent =
+  /** 发起了新的配对：显示二维码和配对码，5 分钟内有效。 */
+  | { type: 'pairing'; pairingCode: string; qrPngBase64: string; expiresAt: number }
+  /** 配对成功，开始领取任务。 */
+  | { type: 'online' }
+  /** 状态变化：`paused` 表示连接中断、正在重试，`stopped` 表示已停止（`detail` 说明原因）。 */
+  | { type: 'status'; phase: 'online' | 'paused' | 'stopped'; detail: string }
+  /** 领到了一个手机任务，开始执行。 */
+  | { type: 'task_started'; taskId: string; title: string }
+  /** 任务结束并已提交结果。 */
+  | { type: 'task_finished'; taskId: string; status: TaskOutcome['status'] }
+  /** 运行日志。 */
+  | { type: 'log'; message: string }
 
 export interface BridgeStatus {
   phase: 'pairing' | 'online' | 'paused' | 'stopped'
@@ -52,6 +86,8 @@ export class Bridge {
   private readonly poll: boolean
   private readonly showQr: ((pngBase64: string) => void | Promise<void>) | undefined
   private readonly executeTask: BridgeOptions['executeTask']
+  private readonly onEvent: ((event: BridgeEvent) => void) | undefined
+  private readonly timing: BridgeTiming
   private identity: DeviceIdentity | undefined
   private status: BridgeStatus = { phase: 'stopped', detail: '' }
 
@@ -65,6 +101,8 @@ export class Bridge {
     this.poll = options.poll ?? true
     this.showQr = options.showQr
     this.executeTask = options.executeTask
+    this.onEvent = options.onEvent
+    this.timing = { ...DEFAULT_TIMING, ...options.timing }
   }
 
   static async create(options: BridgeOptions): Promise<Bridge> {
@@ -78,6 +116,18 @@ export class Bridge {
   /** Relay 的访问地址。 */
   get relayEndpoint(): string {
     return this.relay.endpoint
+  }
+
+  /** 更新状态并通知界面。 */
+  private setStatus(phase: BridgeStatus['phase'], detail: string): void {
+    this.status = { phase, detail }
+    if (phase !== 'pairing') this.onEvent?.({ type: 'status', phase, detail })
+  }
+
+  /** 写一条日志：输出到终端，同时通知界面。 */
+  private log(message: string): void {
+    this.output(message)
+    this.onEvent?.({ type: 'log', message })
   }
 
   /**
@@ -112,19 +162,19 @@ export class Bridge {
       // 已配对：用一次签名心跳确认设备仍然有效
       try {
         await this.relay.heartbeat()
-        this.status = { phase: 'online', detail: '已连接 Relay' }
+        this.setStatus('online', '已连接 Relay')
         return
       } catch (error) {
         if (!(error instanceof RelayError) || error.status !== 401) throw error
         // 设备被撤销（手机上解除了绑定）：停止运行，由用户决定何时重新配对
         await this.identityStore.clearDeviceId()
-        this.status = { phase: 'stopped', detail: '设备已被撤销，请重新配对' }
-        this.output('Relay 拒绝了这台设备（可能已在手机上解除绑定），桥接已停止。确认后重新启动即可发起新的配对。')
+        this.setStatus('stopped', '设备已被撤销，请重新配对')
+        this.log('Relay 拒绝了这台设备（可能已在手机上解除绑定），桥接已停止。确认后重新开启即可发起新的配对。')
         return
       }
     }
 
-    this.status = { phase: 'pairing', detail: '等待手机扫码' }
+    this.setStatus('pairing', '等待手机扫码')
     let failures = 0
     while (!this.signal.aborted) {
       let pairing: Awaited<ReturnType<RelayClient['pair']>>
@@ -133,23 +183,23 @@ export class Bridge {
       } catch (error) {
         if (this.signal.aborted) return
         failures += 1
-        const delay = POLL_BACKOFF_MS[Math.min(failures - 1, POLL_BACKOFF_MS.length - 1)] as number
-        this.output(`发起配对失败：${describe(error)}；${Math.round(delay / 1000)} 秒后重试`)
+        const delay = this.timing.backoffMs[Math.min(failures - 1, this.timing.backoffMs.length - 1)] as number
+        this.log(`发起配对失败：${describe(error)}；${Math.round(delay / 1000)} 秒后重试`)
         await sleep(delay, this.signal).catch(() => undefined)
         continue
       }
       failures = 0
-      await this.showQrImage(pairing.qr_png_base64, pairing.pairing_code)
-      const deadline = Date.now() + PAIRING_TTL_MS
+      await this.showPairing(pairing)
+      const expiresAt = Date.now() + PAIRING_TTL_MS
       // 配对码 5 分钟内有效：期间轮询进度，手机确认后保存设备 ID
-      while (!this.signal.aborted && Date.now() < deadline) {
-        await sleep(PAIRING_POLL_MS, this.signal)
+      while (!this.signal.aborted && Date.now() < expiresAt) {
+        await sleep(this.timing.pairingPollMs, this.signal)
         let result: Awaited<ReturnType<RelayClient['pairingStatus']>>
         try {
           result = await this.relay.pairingStatus(pairing.pairing_id, pairing.poll_secret)
         } catch (error) {
           // 暂时查不到进度（网络抖动）：不影响配对，下一轮再查
-          this.output(`查询配对进度失败：${describe(error)}`)
+          this.log(`查询配对进度失败：${describe(error)}`)
           continue
         }
         if (result.status === 'approved' && result.device_id) {
@@ -160,15 +210,35 @@ export class Bridge {
             privateKey: identity.privateKey,
             publicKeyHex: identity.publicKeyHex
           })
-          this.output('配对成功。')
+          this.log('配对成功。')
           await this.relay.heartbeat()
-          this.status = { phase: 'online', detail: '已连接 Relay' }
+          this.setStatus('online', '已连接 Relay')
           return
         }
         // 过期或查不到：换一个新的配对码继续等
         if (result.status === 'expired') break
       }
     }
+  }
+
+  /** 把配对码和二维码交给界面：发事件，并按需要调用显示回调。 */
+  private async showPairing(pairing: Awaited<ReturnType<RelayClient['pair']>>): Promise<void> {
+    this.onEvent?.({
+      type: 'pairing',
+      pairingCode: pairing.pairing_code,
+      qrPngBase64: pairing.qr_png_base64,
+      expiresAt: Date.now() + PAIRING_TTL_MS
+    })
+    if (this.showQr) {
+      // 配对码和二维码图片是同一个授权码的两种形式，手机扫码或手动输入都可以
+      this.output(`配对码：${pairing.pairing_code}（5 分钟内有效）`)
+      await this.showQr(pairing.qr_png_base64)
+      return
+    }
+    // 没有提供显示方式时，把二维码存到临时目录并提示路径
+    const file = join(tmpdir(), 'humanize-relay-pairing.png')
+    await writeFile(file, Buffer.from(pairing.qr_png_base64, 'base64'))
+    this.output(`配对码：${pairing.pairing_code}（5 分钟内有效）\n二维码已保存：${file}\n请用 enco 扫码配对。`)
   }
 
   /** 主循环：领取并执行任务。轮询本身是签名请求，会刷新在线状态。网络错误按退避重试。 */
@@ -186,6 +256,8 @@ export class Bridge {
         previousPollAt = Date.now()
         const task = await this.relay.poll()
         failures = 0
+        // 之前断开过：现在能正常领取，通信已恢复
+        if (this.status.phase === 'paused') this.setStatus('online', '已连接 Relay')
         if (task) {
           await this.runTask(task)
           continue
@@ -197,31 +269,33 @@ export class Bridge {
         failures += 1
         if (error instanceof RelayError && error.status === 401) {
           // 设备被撤销：停止轮询
-          this.status = { phase: 'stopped', detail: '设备已被撤销，请重新配对' }
-          this.output('Relay 拒绝了这台设备的请求（401），桥接已停止。请在手机上确认设备状态后重新启动。')
+          this.setStatus('stopped', '设备已被撤销，请重新配对')
+          this.log('Relay 拒绝了这台设备的请求（401），桥接已停止。请在手机上确认设备状态后重新开启。')
           return
         }
         if (error instanceof TaskAbandoned) {
           // 任务已被 Relay 结束，继续领取下一个
           continue
         }
-        const delay = POLL_BACKOFF_MS[Math.min(failures - 1, POLL_BACKOFF_MS.length - 1)] ?? POLL_BACKOFF_MS[0] as number
-        this.output(`与 Relay 通信失败：${describe(error)}；${Math.round(delay / 1000)} 秒后重试`)
-        this.status = { phase: 'paused', detail: '连接中断，正在重试' }
+        const backoff = this.timing.backoffMs
+        const delay = backoff[Math.min(failures - 1, backoff.length - 1)] as number
+        this.log(`与 Relay 通信失败：${describe(error)}；${Math.round(delay / 1000)} 秒后重试`)
+        this.setStatus('paused', '连接中断，正在重试')
         await sleep(delay, this.signal).catch(() => undefined)
       }
     }
-    this.status = { phase: 'stopped', detail: '已停止' }
+    this.setStatus('stopped', '已停止')
   }
 
   /** 两次领取之间的最小间隔；只有 Relay 立即回应「没有任务」时才会用到，正常的 20 秒长轮询不受影响。 */
   private async throttlePoll(startedAt: number): Promise<void> {
-    const remaining = MIN_POLL_INTERVAL_MS - (Date.now() - startedAt)
+    const remaining = this.timing.minPollIntervalMs - (Date.now() - startedAt)
     if (remaining > 0) await sleep(remaining, this.signal).catch(() => undefined)
   }
 
   private async runTask(task: RelayTask): Promise<void> {
-    const log = (message: string): void => { this.output(message) }
+    this.onEvent?.({ type: 'task_started', taskId: task.task_id, title: task.title })
+    const log = (message: string): void => { this.log(message) }
     const execute = this.executeTask ?? (async (target: RelayTask, signal: AbortSignal) => new TaskExecutor({
       relay: this.relay,
       agentBaseUrl: this.agentBaseUrl,
@@ -235,7 +309,8 @@ export class Bridge {
     } catch (error) {
       // Relay 已不再接受这个任务（租约失效、设备被撤销）：停止回报，由用户决定是否重试
       if (error instanceof TaskAbandoned || this.signal.aborted) {
-        this.output(`任务 ${task.task_id}：${this.signal.aborted ? '桥接已停止，' : ''}Relay 已不再接受这个任务，未提交结果。`)
+        this.log(`任务 ${task.task_id}：${this.signal.aborted ? '桥接已停止，' : ''}Relay 已不再接受这个任务，未提交结果。`)
+        this.onEvent?.({ type: 'task_finished', taskId: task.task_id, status: 'cancelled' })
         return
       }
       outcome = { status: 'failed', text: '', fileIds: [], reason: describe(error) }
@@ -247,25 +322,13 @@ export class Bridge {
         ...(summary ? { result: summary } : {}),
         file_ids: outcome.fileIds
       })
-      this.output(`任务 ${task.task_id}：${outcome.status}${outcome.fileIds.length > 0 ? `，交付 ${outcome.fileIds.length} 个文件` : ''}`)
+      this.log(`任务 ${task.task_id}：${outcome.status}${outcome.fileIds.length > 0 ? `，交付 ${outcome.fileIds.length} 个文件` : ''}`)
     } catch (error) {
       // 结果没提交成功时任务会因租约过期被标记为失败；这里如实记录，不做自动重试，
       // 因为重试会让已经写入对话的结果重复执行
-      this.output(`任务 ${task.task_id}：提交结果失败：${describe(error)}`)
+      this.log(`任务 ${task.task_id}：提交结果失败：${describe(error)}`)
     }
-  }
-
-  private async showQrImage(pngBase64: string, pairingCode: string): Promise<void> {
-    // 配对码和二维码图片是同一个授权码的两种形式，手机扫码或手动输入都可以
-    this.output(`配对码：${pairingCode}（5 分钟内有效）`)
-    if (this.showQr) {
-      await this.showQr(pngBase64)
-      return
-    }
-    // 没有提供显示方式时，把二维码存到临时目录并提示路径
-    const file = join(tmpdir(), 'humanize-relay-pairing.png')
-    await writeFile(file, Buffer.from(pngBase64, 'base64'))
-    this.output(`二维码已保存：${file}\n请用 enco 扫码配对。`)
+    this.onEvent?.({ type: 'task_finished', taskId: task.task_id, status: outcome.status })
   }
 }
 
