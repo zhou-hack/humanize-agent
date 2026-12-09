@@ -44,11 +44,13 @@ src/
 │   ├── demo/               #   独立静态交互原型（effort-slider.html 思考强度滑块）
 │   └── server/             #   本机 Node API、Agent 编排与静态产物托管
 ├── relay/                  # Agent Relay 客户端，已完成
-│   └── client.ts           #   域名解析成 IP 后直连、Ed25519 请求签名、配对、领取任务、事件与文件
+│   ├── client.ts           #   域名解析成 IP 后直连、Ed25519 请求签名、配对、领取任务、事件与文件
+│   └── computer_sync.ts    #   电脑界面续聊的同步记录：对话与会话的对应关系、待同步的消息
 ├── bridge/                 # 手机转交的桥接，已完成
 │   ├── bridge.ts           #   配对流程与主循环（领取任务、提交结果），向界面报告状态
 │   ├── identity.ts         #   设备身份：Ed25519 密钥对、DPAPI 加密的私钥、运行锁
 │   ├── executor.ts         #   单个任务的执行：附件、事件转发、互动、交付文件
+│   │                       #   （执行时记下本机对话对应的 Relay 会话）
 │   ├── agent.ts            #   调用本机后端的桥接通道
 │   └── index.ts            #   命令行启动入口（npm run bridge）；日常在网页的设置面板里开启
 ├── llm/                    # LLM 适配层，已完成
@@ -206,6 +208,7 @@ src/
 - `npm run ui` 构建后端与 Vue 并启动 `http://127.0.0.1:3210`；仅监听本机，生产服务器直接托管 `dist/ui/web/`，密钥、文件和 SQLite 不进入浏览器。开发模式使用 `npm run ui:api` 与 `npm run ui:dev`，Vite 将 `/api` 代理到 3210。
 - 桥接通道（手机转交）：`POST /api/bridge/runs` 由桥接进程调用，按对话 ID 运行，不经过页面。`new_conversation: true` 新建对话，`conversation_id` 切换到指定的未归档对话；请求的响应是一条 SSE 流，第一条 `conversation_started` 带上新对话的 ID，之后是 `message_delta`、`tool_call`、`tool_result`、`approval_request`、`question_request`，最后一条 `run_end`。回答互动走 `POST /api/bridge/approvals` 与 `/api/bridge/questions`，中止走 `POST /api/bridge/stop`；桥接的连接断开时运行被中止。桥接通道占用会话期间，页面发起任务、新建对话、切换工作区、权限与模式、修改设置都返回 409，`GET /api/state` 里的 `bridge_running` 为 `true`。`MemoryService.openConversation` 与 `switchConversation` 负责新建与切换对话。
 - 手机转交接口：桥接可以直接在 Web UI 进程里运行，由设置面板控制。`GET /api/relay` 返回运行状态（是否开启、状态与原因、是否已配对、等待扫码时的配对码与二维码、正在执行和最近结束的任务、最近日志），`GET`/`PUT /api/relay/settings` 读写 Relay 地址，`POST /api/relay/start`、`/stop`、`/unpair` 开启、关闭、解除绑定。地址保存在 `src/data/relay-settings.json`（`RelaySettings`），环境变量 `HUMANIZE_RELAY_URL` 优先；只接受 https，运行期间不能修改。`RelayRuntime` 管理进程内的桥接，把 `Bridge` 的通知转成界面状态：停止的原因（关闭、设备被撤销、运行出错）会保留在状态里。身份目录里的运行锁（`IdentityStore.acquireRunLock`）保证同一时间只有一个桥接使用这份设备身份，网页里开启的和命令行启动的不能同时运行。前端对应 `RelayPanel.vue`（设置面板底部的「手机转交」）；手机任务执行期间 `Composer` 暂停发送，聊天区显示提示，被拒绝的消息文字会回到输入框。
+- 电脑界面续聊同步回手机：手机发起的对话在网页里继续发消息时，网页后端在一轮结束后把这个对话的用户消息和助手回复记进 `src/data/computer-sync.json`（`ComputerSync`），桥接在每次轮询之后用 `RelayClient.syncComputerMessage` 调用 Relay 的 `POST /api/v1/sessions/{session_id}/computer-messages` 把它们发给手机。签名密钥只在桥接进程里，网页后端不直接访问 Relay。执行器（`TaskExecutor`）在领取任务时记下「本机对话 ID → Relay 会话 ID」，网页后端据此判断一个对话是否由手机发起；手机任务本身经桥接通道运行，结果由 `finishTask` 提交，不再同步一遍。同步失败的消息留在文件里，下一轮重试；该文件在 `.gitignore` 中。
 - 本地 API 提供 state、permission、team-mode、chat/new、runs、runs/stop、approvals、directories、workspace、history、history/:id/messages、settings/llm（含 settings/llm/probe 模型探测：用提交的配置发一条极小的流式请求，返回可用性、耗时、思考与用量，不落盘，Key 留空沿用已保存的）和 settings/team（读写模型档案列表、主管档案与并发上限）；state 返回主管档案的真实模型名，以及 `teamMode`（是否已进入多 Agent 模式，默认 false）和 `teamAvailable`（会话是否具备团队能力）。`POST /api/runs` 校验可选五档 effort，非法值返回 400，并通过 SSE 转发真实文本增量、思考增量（`thinking_delta`）、工具调用/结果、审批请求与用量；每个事件都带 `agentId`（主管为 `lead`），并新增 `agent_spawned`、`agent_status`、`team_message` 三种团队事件；单会话同时只执行一个任务，断连和停止都会取消运行并清理待审批。新建归档与运行启动在服务端互斥，重复归档返回 409。
 - 前端保留连续对话、实际工作区、工具轨迹（聊天里的调用卡片直接显示命令或路径与状态，展开看完整输入输出）、人工审批、停止、新对话、两档权限与主题切换；已移除 mock、模拟思考、产物预览、工具管理占位和完全开放模式。模型返回的真实思考内容实时流式显示在对应回复或工具调用之前：思考期间自动展开并显示「思考中…」，结束后自动收起为「思考过程」，可点击重新展开；只读历史暂不展示思考内容。任务在跑但模型还没给出可见内容时（刚发送、工具结果刚回来、思考刚结束）显示带呼吸动效的灯泡「思考中…」占位，思考块流式展示期间图标同样有动效，均遵守 reduced-motion。任务出错时，系统提示下方会展示上游返回的错误 JSON（可选中复制，测试连接失败时同样显示）。新对话成功完成严格归档后才重置后端上下文与本地消息，请求期间防止重复提交，失败保留当前页面。
 - 左上角历史按钮打开独立两栏只读弹窗，支持全部归档和消息分页、空标题兜底；历史助手消息复用安全 Markdown，工具消息使用摘要。没有输入框、审批、恢复或历史写入操作，历史状态不进入实时 `msgs/steps/tokens`，可在 Agent 运行时查看。
