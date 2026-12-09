@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { createPrivateKey, generateKeyPairSync, type KeyObject } from 'node:crypto'
+import { createPrivateKey, generateKeyPairSync, randomUUID, type KeyObject } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -8,6 +8,10 @@ import { join } from 'node:path'
 export const DEFAULT_IDENTITY_DIRECTORY = join(homedir(), 'AppData', 'Local', 'AgentRelay')
 const DEVICE_FILE = 'device.json'
 const KEY_FILE = 'identity.key'
+/** 记录正在运行桥接的进程号，用来保证同一时间只有一个桥接。 */
+const LOCK_FILE = 'running.lock'
+/** 本进程已经取得运行锁的目录。 */
+const locksHeld = new Set<string>()
 const FORMAT = 1
 
 interface DeviceFile {
@@ -92,11 +96,56 @@ export class IdentityStore {
     await writeAtomic(join(this.directory, DEVICE_FILE), JSON.stringify(rest))
   }
 
+  /**
+   * 取得运行桥接的独占权：同一台电脑同一时间只能有一个桥接在运行（网页里开启的，或命令行启动的），
+   * 否则会用同一个设备身份互相干扰。持有者退出时释放；进程异常退出留下的锁，按进程号判断后接管。
+   * 已经取得时抛出错误。返回释放函数。
+   */
+  async acquireRunLock(): Promise<() => Promise<void>> {
+    const file = join(this.directory, LOCK_FILE)
+    const token = randomUUID()
+    // 同一个进程里的第二次取得（比如界面里已经开启，又去点一次）：直接拒绝
+    if (locksHeld.has(file)) throw new Error('另一个桥接正在运行')
+    // 独占创建成功说明拿到了锁；文件已存在时，看持有者的进程是否还在
+    const created = await writeFile(file, JSON.stringify({ pid: process.pid, token }), { flag: 'wx' })
+      .then(() => true, (error: NodeJS.ErrnoException) => {
+        if (error.code !== 'EEXIST') throw error
+        return false
+      })
+    if (!created) {
+      const holder = await readFile(file, 'utf8')
+        .then((raw) => (JSON.parse(raw) as { pid?: number }).pid, () => undefined)
+      // 读不出进程号，或者持有者还在运行：都不能接管
+      if (holder === undefined || isProcessAlive(holder)) throw new Error('另一个桥接正在运行')
+      await writeFile(file, JSON.stringify({ pid: process.pid, token }))
+    }
+    locksHeld.add(file)
+    return async () => {
+      locksHeld.delete(file)
+      // 只删除自己这一次取得的锁；如果它已经被别的进程接管，就不要动
+      const current = await readFile(file, 'utf8')
+        .then((raw) => (JSON.parse(raw) as { token?: string }).token, () => undefined)
+        .catch(() => undefined)
+      if (current === token) await rm(file, { force: true })
+    }
+  }
+
   /** 重新生成密钥对。Relay 不允许同一把公钥再次配对，换密钥会注册成新设备。 */
   async rotateKey(): Promise<DeviceIdentity> {
     await rm(join(this.directory, DEVICE_FILE), { force: true })
     await rm(join(this.directory, KEY_FILE), { force: true })
     return this.loadOrCreate()
+  }
+}
+
+/** 进程是否还在运行：用来判断运行锁是不是上次异常退出留下的。 */
+export function isProcessAlive(pid: number): boolean {
+  try {
+    // 信号 0 不做任何事，只检查进程是否存在
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
   }
 }
 

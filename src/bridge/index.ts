@@ -1,21 +1,20 @@
-import { loadEnvFile } from 'node:process'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { loadEnvFile } from 'node:process'
 import { agentStatus, DEFAULT_AGENT_BASE_URL } from './agent.js'
 import { Bridge } from './bridge.js'
 import { RelayClient } from '../relay/client.js'
+import { parseRelayUrl, RelaySettings } from '../ui/server/relay_settings.js'
 
-/** 按地址创建 Relay 客户端；地址无效时提示并退出。 */
-function createRelayClient(address: string | undefined): RelayClient {
-  if (!address) return new RelayClient()
-  let url: URL
-  try {
-    url = new URL(address)
-  } catch {
-    throw new Error(`HUMANIZE_RELAY_URL 不是有效的地址：${address}`)
-  }
-  if (url.protocol !== 'https:') throw new Error('HUMANIZE_RELAY_URL 只支持 https 地址')
-  return new RelayClient({ hostname: url.hostname, port: Number(url.port) || 9174 })
+/**
+ * 按地址创建 Relay 客户端。地址的取值规则与网页设置相同：
+ * 环境变量 HUMANIZE_RELAY_URL 优先，其次是网页上保存的地址，最后是默认地址。
+ */
+async function createRelayClient(): Promise<RelayClient> {
+  const settings = new RelaySettings()
+  await settings.initialize(process.env, (message) => { process.stderr.write(`警告：${message}\n`) })
+  const { hostname, port } = parseRelayUrl(settings.url)
+  return new RelayClient({ hostname, port })
 }
 
 async function main(): Promise<void> {
@@ -33,13 +32,21 @@ async function main(): Promise<void> {
     process.exitCode = 1
     return
   }
+  // 网页里已经开启桥接时，这里不再开启：两个桥接会互相干扰
+  const relayState = await fetch(`${agentBaseUrl}/api/relay`, { signal: AbortSignal.timeout(5000) })
+    .then(async (response) => (await response.json()) as { running?: boolean }).catch(() => ({ running: false }))
+  if (relayState.running) {
+    process.stderr.write('网页上已经开启了手机转交。请先在网页的设置面板里关闭，再用命令行启动。\n')
+    process.exitCode = 1
+    return
+  }
   const bridge = await Bridge.create({
     agentBaseUrl,
-    // 缺省连接 my.her3.xyz:9174（域名先解析成 IP 再连接）；可用环境变量换成别的 Relay
-    relay: createRelayClient(process.env.HUMANIZE_RELAY_URL),
+    relay: await createRelayClient(),
     // 任务在电脑端界面当前选中的工作区里执行
     workspaceDirectory: async () => {
       const response = await fetch(`${agentBaseUrl}/api/state`, { signal: AbortSignal.timeout(5000) })
+      if (!response.ok) throw new Error(`读取本机后端状态失败（HTTP ${response.status}）`)
       const state = (await response.json()) as { workspace?: { current_directory?: string } }
       return state.workspace?.current_directory ?? process.cwd()
     }

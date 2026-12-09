@@ -132,9 +132,11 @@ export class Bridge {
 
   /**
    * 启动桥接，直到 `signal` 中止。被中止时正常返回；
-   * 配对时无法连接 Relay、或本机身份无法建立时抛出错误。
+   * 配对时无法连接 Relay、本机身份无法建立，或另一个桥接正在运行时抛出错误。
    */
   async run(): Promise<void> {
+    // 同一时间只允许一个桥接使用这份设备身份；无论怎么退出都释放
+    const release = await this.identityStore.acquireRunLock()
     try {
       this.identity = await this.identityStore.loadOrCreate()
       this.relay.setCredentials({
@@ -150,6 +152,7 @@ export class Bridge {
       if (this.signal.aborted) return
       throw error
     } finally {
+      await release()
       // 无论怎么退出（中止、出错、设备被撤销），都不再显示「等待扫码」或「已连接」
       if (this.status.phase !== 'stopped') this.status = { phase: 'stopped', detail: '已停止' }
     }
