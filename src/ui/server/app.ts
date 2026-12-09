@@ -773,6 +773,13 @@ async function handleBridge(
       const conversationId = await selectConversation(options.memory, body)
       // 这条对话由手机上的任务发起，在界面上用「来自手机」标出
       options.memory.store.setConversationSource(conversationId, 'phone')
+      // 手机发来的新对话一律在默认工作区里处理，不受电脑界面当前所在文件夹的影响
+      if (body.new_conversation === true) {
+        const snapshot = options.session.snapshot()
+        if (snapshot.workspace.current_directory !== snapshot.workspace.default_directory) {
+          await options.session.cd(snapshot.workspace.default_directory)
+        }
+      }
       await runBridgeAgent({
         text: body.text.trim(),
         modelNote: typeof body.model_note === 'string' ? body.model_note : undefined,
