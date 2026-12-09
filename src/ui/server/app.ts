@@ -24,6 +24,9 @@ import { SettingsError } from './llm_settings.js'
 import { DEFAULT_LOGO_FIT, fitLogo, type LogoFit } from './logo_fit.js'
 import { availableLogos, DEFAULT_LOGO_DIRECTORY, matchLogo } from './model_logos.js'
 import type { SearchConfig } from './search_settings.js'
+import { RelayRuntimeError } from './relay_runtime.js'
+import type { RelayRuntime } from './relay_runtime.js'
+import type { RelaySettings } from './relay_settings.js'
 import { FolderDialogUnavailableError, pickFolder } from './folder_dialog.js'
 
 const DEFAULT_STATIC_ROOT = fileURLToPath(new URL('../web/', import.meta.url))
@@ -50,6 +53,8 @@ export interface UiRuntimeOptions {
   /** 模型设置保存后调用：把新的主管客户端装到运行期客户端上。 */
   onLeadSaved?: () => void
   searchConfig?: Pick<SearchConfig, 'view' | 'update'>
+  /** 提供后启用「手机转交」接口：Relay 地址设置，以及在界面里开启、关闭桥接。 */
+  relay?: Pick<RelayRuntime, 'view' | 'start' | 'stop' | 'unpair'> & { settings: RelaySettings }
   staticRoot?: string
   /** 模型品牌 logo 所在目录；缺省为 `src/data/llm-logos`。 */
   logoDirectory?: string
@@ -58,6 +63,8 @@ export interface UiRuntimeOptions {
 export interface UiRuntime {
   server: Server
   close: () => Promise<void>
+  /** 当前会话所在的工作区；进程内运行的桥接把手机任务放在这里执行。 */
+  workspaceDirectory: () => Promise<string>
 }
 
 interface ActiveRun {
@@ -316,6 +323,11 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
           return
         }
       }
+      // 手机转交：Relay 地址、桥接状态，以及开启、关闭、解除绑定
+      if (url.pathname.startsWith('/api/relay') && options.relay) {
+        await handleRelay(url, request, response, options.relay)
+        return
+      }
       // 团队设置：模型档案列表（不含 Key）、主管档案与并发上限
       if (url.pathname === '/api/settings/team' && options.llmProfiles) {
         if (request.method === 'GET') {
@@ -542,7 +554,9 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
         return
       }
       if (url.pathname === '/api/runs' && request.method === 'POST') {
-        if (active || runStarting || archiving || bridgeRun || bridgeStarting) {
+        // 手机发来的任务正在执行：会话被桥接占用，说明具体原因，页面据此不重试
+        if (bridgeRun || bridgeStarting) throw new HttpError(409, '正在处理手机发来的任务，结束后才能发送')
+        if (active || runStarting || archiving) {
           throw new HttpError(409, '已有任务正在执行或归档')
         }
         runStarting = true
@@ -615,11 +629,14 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
   let closePromise: Promise<void> | undefined
   return {
     server,
+    workspaceDirectory: async () => session.snapshot().workspace.current_directory,
     close: () => closePromise ??= (async () => {
       active?.controller.abort()
       rejectPendingApprovals()
       bridgeRun?.controller.abort()
       rejectBridgeInteractions()
+      // 进程内运行的桥接随之停止，正在执行的手机任务会被中止
+      await options.relay?.stop()
       server.closeAllConnections()
       await new Promise<void>((resolve, reject) => {
         server.close((error) => {
@@ -647,6 +664,68 @@ interface BridgeHandleOptions {
   /** 桥接通道的互动请求全部作废。 */
   rejectBridge: () => void
   recordWorkspace: () => void
+}
+
+/** 手机转交接口：`/api/relay` 下的状态、地址设置与启停。 */
+async function handleRelay(
+  url: URL,
+  request: IncomingMessage,
+  response: ServerResponse,
+  relay: NonNullable<UiRuntimeOptions['relay']>
+): Promise<void> {
+  const route = url.pathname.slice('/api/relay'.length)
+  if (route === '' && request.method === 'GET') {
+    sendJson(response, 200, await relay.view())
+    return
+  }
+  if (route === '/settings') {
+    if (request.method === 'GET') {
+      sendJson(response, 200, relay.settings.view())
+      return
+    }
+    if (request.method === 'PUT') {
+      // 运行中改地址需要重连：先关闭再修改
+      if ((await relay.view()).running) throw new HttpError(409, '请先关闭桥接，再修改 Relay 地址')
+      const body = await readJson(request)
+      try {
+        sendJson(response, 200, await relay.settings.update(body))
+      } catch (error) {
+        if (error instanceof SettingsError) throw new HttpError(400, error.message)
+        throw error
+      }
+      return
+    }
+  }
+  if (request.method === 'POST') {
+    if (route === '/start') {
+      try {
+        await relay.start()
+      } catch (error) {
+        // 地址无效、身份文件无法建立等：在连接之前就能发现的问题
+        if (error instanceof SettingsError) throw new HttpError(400, error.message)
+        throw error
+      }
+      sendJson(response, 200, await relay.view())
+      return
+    }
+    if (route === '/stop') {
+      await relay.stop()
+      sendJson(response, 200, await relay.view())
+      return
+    }
+    if (route === '/unpair') {
+      try {
+        await relay.unpair()
+      } catch (error) {
+        // 还没有绑定手机：没有可解除的绑定
+        if (error instanceof RelayRuntimeError) throw new HttpError(409, error.message)
+        throw error
+      }
+      sendJson(response, 200, await relay.view())
+      return
+    }
+  }
+  throw new HttpError(404, '接口不存在')
 }
 
 /**

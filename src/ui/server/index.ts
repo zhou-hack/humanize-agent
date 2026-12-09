@@ -10,6 +10,8 @@ import { createLlmCommandJudge } from '../../tools/tool_calling/index.js'
 import { createUiRuntime, type UiRuntime } from './app.js'
 import { LlmProfiles } from './llm_profiles.js'
 import { SearchConfig } from './search_settings.js'
+import { RelaySettings } from './relay_settings.js'
+import { RelayRuntime } from './relay_runtime.js'
 import { renderPrompt } from '../../prompt/loader.js'
 
 const HOST = '127.0.0.1'
@@ -43,17 +45,32 @@ async function main(): Promise<void> {
     }
     const searchConfig = new SearchConfig()
     await searchConfig.initialize(process.env, (message) => printError('警告', new Error(message)))
+    const relaySettings = new RelaySettings()
+    await relaySettings.initialize(process.env, (message) => printError('警告', new Error(message)))
     memory = new MemoryService({
       summarize: createLlmSummarizer(llm),
       onSummaryError: (error) => printError('警告：会话总结失败', error)
     })
     const memoryService = memory
     const commandJudge = createLlmCommandJudge({ llm })
+    // 手机转交的桥接在本进程内运行，由界面上的开关控制；任务在当前会话的工作区里执行
+    let workspaceDirectory = async (): Promise<string> => process.cwd()
+    const relayRuntime = new RelayRuntime({
+      settings: relaySettings,
+      workspaceDirectory: () => workspaceDirectory()
+    })
     runtime = await createUiRuntime({
       memory: memoryService,
       llmProfiles: profiles,
       onLeadSaved: () => { llm.set(profiles.buildLeadClient()) },
       searchConfig,
+      relay: {
+        settings: relaySettings,
+        view: () => relayRuntime.view(),
+        start: () => relayRuntime.start(),
+        stop: () => relayRuntime.stop(),
+        unpair: () => relayRuntime.unpair()
+      },
       createSession: (requestApproval, askUser) => createCliSession({
         memory: memoryService,
         llm,
@@ -70,6 +87,8 @@ async function main(): Promise<void> {
         }
       })
     })
+
+    workspaceDirectory = () => runtime!.workspaceDirectory()
 
     await new Promise<void>((resolveListen, reject) => {
       runtime?.server.once('error', reject)
