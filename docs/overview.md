@@ -92,11 +92,10 @@ src/
 | LLM 适配 `llm` | 已完成 | Anthropic、OpenAI Responses、OpenAI Chat Completions，统一协议与五档 effort 映射 |
 | Agent 主循环 `agent` | 已完成 | 串联记忆、LLM 与工具，支持 8 轮工具与 20 次调用硬限制、取消、恢复和上下文预算；事件带 `agentId`，支持成员模式、轮间插入消息与暂停门 |
 | 提示词资源 `prompt` | 已完成 | 初始化与对话注入分别集中于 `init.md`、`session.md`，独立任务使用 `task/`，构建同步到 `dist/prompt` |
-| 团队 `team` | 已完成 | P0 基础、P1 派活、P2 频道、P3 监督、P4 成长已完成（按模型名派活、成员工具子集、污染标记传递、团队表、成员 `send_message`、用户 `@` 成员、频道视图、卡住检测、`inspect_agent` 与 `intervene`、跨厂商接管、`review_result` 履历、`request_review` 异构审查、档案单价、团队运行回看） |
+| 团队 `team` | 已完成 | P0 基础、P1 派活、P2 频道、P3 监督、P4 成长已完成（按模型名派活、成员工具子集、污染标记传递、团队表、成员 `send_message`、用户 `@` 成员、频道视图、卡住检测、`inspect_agent` 与 `intervene`、跨厂商接管、`review_result` 履历、`request_review` 异构审查、档案单价、团队运行回看）；设计稿见 [multi-agent.md](multi-agent.md) |
 | CLI 对话入口 `cli` | 已完成 | 连续对话、流式输出、`/cd` 工作区切换、两档权限与命令审批 |
 | Web UI `ui` | 已完成 | Vue 3 + 本机 Node 服务，真实 Agent SSE、工具轨迹、审批、停止、严格归档新对话、只读历史、权限与工作区切换、安全 Markdown，生产静态托管；轨迹抽屉按成员分页签 |
 | 沙箱 `sandbox` | 暂缓 | 强隔离延后，当前命令权限不构成安全边界 |
-| 多 Agent `team` | 设计中 | 强模型主管调度异构成员、群聊私聊、卡住介入、团队履历，见 [multi-agent.md](multi-agent.md) |
 | 内置 MCP / Skill | 已完成 | `SKILL.md` 索引与 `read_skill`、本地 stdio MCP 发现调用、权限过滤和连接生命周期；远程 MCP 预留 |
 
 ## 已实现能力细节
