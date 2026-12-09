@@ -97,6 +97,8 @@ export interface AgentOptions {
 
 export interface AgentRunOptions {
   text: string
+  /** 只在发给模型时附加的说明，不写入对话记录，界面上也看不到。 */
+  modelNote?: string
   imageIds?: string[]
   effort?: LlmEffort
   signal?: AbortSignal
@@ -240,7 +242,11 @@ export class Agent {
       })
 
       await this.options.memory?.recordMessage({ role: 'user', content: runOptions.text })
-      this.messages.push({ role: 'user', content: withCurrentTime(runOptions.text) })
+      const note = runOptions.modelNote?.trim()
+      this.messages.push({
+        role: 'user',
+        content: note ? `${withCurrentTime(runOptions.text)}\n\n${note}` : withCurrentTime(runOptions.text)
+      })
 
       let toolRounds = 0
       let failedBatches = 0

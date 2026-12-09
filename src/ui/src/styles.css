@@ -90,6 +90,7 @@ pre{margin:0}
 .item.locked{opacity:.55}
 .item .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .item small{font-size:11.5px;color:var(--muted);font-weight:400}
+.item .from-phone{flex:none;padding:1px 6px;border-radius:999px;font-size:10.5px;line-height:16px;color:var(--accent-ink);background:var(--accent-soft)}
 .item .more{display:none;width:24px;height:24px;margin:-3px 0;border-radius:6px;place-items:center;color:var(--muted)}
 .item .more:hover{background:var(--line);color:var(--text)}
 .item:hover .more,.item.on .more,.item.menu .more{display:grid}

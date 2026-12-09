@@ -22,6 +22,8 @@ export type BridgeEvent =
 
 export interface RunRequest {
   text: string
+  /** 只发给模型的说明，不写入对话记录。 */
+  modelNote?: string
   /** 续聊：本机对话 ID。 */
   conversationId?: string
   /** 新会话：新建一条对话。 */
@@ -39,6 +41,7 @@ export async function runAgent(
   signal?: AbortSignal
 ): Promise<void> {
   const body: Record<string, unknown> = { text: request.text }
+  if (request.modelNote) body.model_note = request.modelNote
   if (request.newConversation) body.new_conversation = true
   else if (request.conversationId) body.conversation_id = request.conversationId
   const response = await fetch(`${baseUrl}/api/bridge/runs`, {

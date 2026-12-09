@@ -173,6 +173,7 @@ function cancelRename() {
             <template v-if="renamingId !== item.id">
               <i v-if="item.live" class="live" :class="{ idle: !running }"></i>
               <template v-else>
+                <span v-if="item.fromPhone" class="from-phone" title="这条对话由手机上的任务发起">来自手机</span>
                 <small>{{ item.time }}</small>
                 <button class="more" title="更多" aria-label="更多" @click="openItemMenu($event, item.conversation)">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>

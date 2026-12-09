@@ -84,6 +84,7 @@ const groups = computed(() => {
       id: conversation.id,
       title: conversation.title || '未命名对话',
       time: formatDay(conversation.last_message_at),
+      fromPhone: conversation.source === 'phone',
       live: false,
       conversation
     })

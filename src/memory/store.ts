@@ -7,6 +7,7 @@ import { ToolError } from '../tools/tool_calling/errors.js'
 export const DEFAULT_DATABASE_PATH = resolve(process.cwd(), 'src/data/memory/memory.db')
 
 export type ConversationStatus = 'active' | 'closed'
+export type ConversationSource = 'phone' | 'web'
 export type MessageRole = 'user' | 'assistant' | 'tool'
 
 export interface Conversation {
@@ -14,6 +15,8 @@ export interface Conversation {
   title: string | null
   desc: string | null
   workspace: string | null
+  /** 对话的来源：`phone` 表示由手机上的任务发起，`web` 表示在电脑界面上发起。 */
+  source: ConversationSource | null
   status: ConversationStatus
   summarizedMsgId: number | null
   createdAt: number
@@ -186,6 +189,11 @@ export class MemoryStore {
   /** 重新打开一条已归档的对话，之后可以继续在里面发消息。 */
   reopenConversation(id: string): void {
     this.db.prepare("UPDATE conversations SET status = 'active' WHERE id = ?").run(id)
+  }
+
+  /** 标记对话的来源：由手机上的任务发起，或在电脑界面上发起。 */
+  setConversationSource(id: string, source: ConversationSource): void {
+    this.db.prepare('UPDATE conversations SET source = ? WHERE id = ?').run(source, id)
   }
 
   setConversationWorkspace(id: string, workspace: string): void {
@@ -482,6 +490,7 @@ export class MemoryStore {
           title TEXT,
           "desc" TEXT,
           workspace TEXT,
+          source TEXT,
           status TEXT NOT NULL CHECK (status IN ('active', 'closed')),
           summarized_msg_id INTEGER,
           created_at INTEGER NOT NULL,
@@ -575,6 +584,10 @@ export class MemoryStore {
     if (!columns.some((column) => column.name === 'workspace')) {
       this.db.exec('ALTER TABLE conversations ADD COLUMN workspace TEXT')
     }
+    const withSource = this.db.prepare("PRAGMA table_info(conversations)").all() as Array<{ name: string }>
+    if (!withSource.some((column) => column.name === 'source')) {
+      this.db.exec('ALTER TABLE conversations ADD COLUMN source TEXT')
+    }
   }
 
   private transaction<T>(operation: () => T): T {
@@ -610,6 +623,7 @@ function mapConversation(row: unknown): Conversation {
     title: value.title as string | null,
     desc: value.desc as string | null,
     workspace: (value.workspace as string | null | undefined) ?? null,
+    source: (value.source as ConversationSource | null | undefined) ?? null,
     status: value.status as ConversationStatus,
     summarizedMsgId: value.summarized_msg_id as number | null,
     createdAt: value.created_at as number,

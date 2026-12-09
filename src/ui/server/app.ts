@@ -265,11 +265,9 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
           throw new HttpError(400, '历史会话 ID 无效')
         }
         const conversation = options.memory.store.findConversation(id)
-        // 已归档的对话只读；进行中的当前对话用于刷新后恢复
         const isCurrent = id === options.memory.currentConversationId
-        if (!conversation || (conversation.status !== 'closed' && !isCurrent)) {
-          throw new HttpError(404, '历史会话不存在')
-        }
+        // 进行中和已归档的对话都可以回看
+        if (!conversation) throw new HttpError(404, '历史会话不存在')
         const offset = integerParam(url, 'offset', 0, 0, Number.MAX_SAFE_INTEGER)
         const limit = integerParam(url, 'limit', 50, 1, 100)
         sendJson(response, 200, {
@@ -288,10 +286,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
           throw new HttpError(400, '历史会话 ID 无效')
         }
         const conversation = options.memory.store.findConversation(id)
-        const isCurrent = id === options.memory.currentConversationId
-        if (!conversation || (conversation.status !== 'closed' && !isCurrent)) {
-          throw new HttpError(404, '历史会话不存在')
-        }
+        if (!conversation) throw new HttpError(404, '历史会话不存在')
         // 只读回看：该会话下每次团队运行的成员、轨迹、评价与频道消息
         sendJson(response, 200, { runs: session.teamHistory?.(id) ?? [] })
         return
@@ -769,12 +764,18 @@ async function handleBridge(
     if (body.new_conversation !== undefined && typeof body.new_conversation !== 'boolean') {
       throw new HttpError(400, 'new_conversation 必须是布尔值')
     }
+    if (body.model_note !== undefined && typeof body.model_note !== 'string') {
+      throw new HttpError(400, 'model_note 必须是字符串')
+    }
     const effort = parseEffort(body.effort)
     options.setStarting(true)
     try {
       const conversationId = await selectConversation(options.memory, body)
+      // 这条对话由手机上的任务发起，在界面上用「来自手机」标出
+      options.memory.store.setConversationSource(conversationId, 'phone')
       await runBridgeAgent({
         text: body.text.trim(),
+        modelNote: typeof body.model_note === 'string' ? body.model_note : undefined,
         conversationId,
         newConversation: body.new_conversation === true,
         effort,
@@ -863,6 +864,8 @@ async function openConversation(memory: UiRuntimeOptions['memory']): Promise<str
 
 interface RunBridgeOptions {
   text: string
+  /** 只发给模型的说明（来自手机的任务、怎样交付文件），不写入对话记录。 */
+  modelNote?: string
   conversationId: string
   /** 新建的对话：流的第一条事件带上 ID，桥接据此向 Relay 上报 context_created。 */
   newConversation: boolean
@@ -897,6 +900,7 @@ async function runBridgeAgent(options: RunBridgeOptions): Promise<void> {
   try {
     const result = await session.run({
       text: options.text,
+      ...(options.modelNote !== undefined ? { modelNote: options.modelNote } : {}),
       ...(options.effort !== undefined ? { effort: options.effort } : {}),
       signal: run.controller.signal,
       onEvent: (event) => {
@@ -1202,6 +1206,7 @@ function historyConversation(conversation: Conversation): Record<string, unknown
     status: conversation.status,
     created_at: conversation.createdAt,
     last_message_at: conversation.lastMessageAt,
+    source: conversation.source,
     summarized_at: conversation.summarizedAt
   }
 }

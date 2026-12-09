@@ -158,8 +158,11 @@ export class TaskExecutor {
 
     // 附件下载或校验失败：任务还没开始，直接作为失败结果返回
     let text: string
+    let modelNote: string
     try {
-      text = this.prompt(task, await this.downloadAttachments(task))
+      const prompt = this.prompt(task, await this.downloadAttachments(task))
+      text = prompt.text
+      modelNote = prompt.modelNote
     } catch (error) {
       this.log(`任务 ${taskId}：${describe(error)}`)
       return { status: 'failed', text: '', fileIds: [], reason: describe(error) }
@@ -191,6 +194,7 @@ export class TaskExecutor {
       if (task.context_id) await this.options.computerSync?.bindConversation(task.context_id, task.session_id)
       await runAgent(agentBaseUrl, {
         text,
+        modelNote,
         ...(task.create_context ? { newConversation: true } : { conversationId: task.context_id ?? undefined })
       }, (incoming: BridgeEvent) => {
         forwarding = forwarding.then(async () => {
@@ -342,14 +346,18 @@ export class TaskExecutor {
   }
 
   /** 任务说明：手机发来的摘要或完整上下文，加上附件在本机工作区里的位置。 */
-  private prompt(task: RelayTask, attachments: string[]): string {
+  /**
+   * 拆出两段内容：`text` 是用户的原话，写进对话记录并显示在界面上；
+   * `modelNote` 是只发给模型的说明（之前的对话、附件位置、怎样交付文件），不写入对话记录。
+   */
+  private prompt(task: RelayTask, attachments: string[]): { text: string; modelNote: string } {
     const header = task.context_format === 'full'
       ? '以下是用户在手机上与另一个 AI 的完整对话记录，请在此基础上继续处理最后的要求。\n\n'
       : ''
     const files = attachments.length === 0
       ? ''
       : `\n\n[附件已下载到当前工作区：\n${attachments.map((item) => `- ${item}`).join('\n')}\n可直接读取。]`
-    return `${header}${task.prompt}${files}${DELIVERY_NOTE}`
+    return { text: task.prompt, modelNote: `${header}${files}${DELIVERY_NOTE}` }
   }
 }
 
