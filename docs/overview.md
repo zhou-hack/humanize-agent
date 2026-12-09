@@ -96,6 +96,7 @@ src/
 | CLI 对话入口 `cli` | 已完成 | 连续对话、流式输出、`/cd` 工作区切换、两档权限与命令审批 |
 | Web UI `ui` | 已完成 | Vue 3 + 本机 Node 服务，真实 Agent SSE、工具轨迹、审批、停止、严格归档新对话、只读历史、权限与工作区切换、安全 Markdown，生产静态托管；轨迹抽屉按成员分页签 |
 | 沙箱 `sandbox` | 暂缓 | 强隔离延后，当前命令权限不构成安全边界 |
+| 多 Agent `team` | 设计中 | 强模型主管调度异构成员、群聊私聊、卡住介入、团队履历，见 [multi-agent.md](multi-agent.md) |
 | 内置 MCP / Skill | 已完成 | `SKILL.md` 索引与 `read_skill`、本地 stdio MCP 发现调用、权限过滤和连接生命周期；远程 MCP 预留 |
 
 ## 已实现能力细节
