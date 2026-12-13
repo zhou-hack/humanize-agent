@@ -1,0 +1,79 @@
+import { Ajv } from 'ajv'
+import type { LlmClient } from '../llm/types.js'
+import { assertSafeMemoryText } from '../memory/core.js'
+import { renderPrompt } from '../prompt/loader.js'
+import { ToolError } from '../tools/tool_calling/errors.js'
+
+export const kinds = ['study', 'project', 'competition', 'internship', 'interest', 'goal', 'other'] as const
+
+export interface GrowthEvent {
+  kind: typeof kinds[number]
+  date: string
+  content: string
+  evidence: string
+  confidence: number
+  skills?: { name: string; level: string }[]
+  goal?: { name: string; status: 'active' | 'completed' | 'paused' }
+}
+
+const shortText = { type: 'string', pattern: '\\S', maxLength: 120 }
+const validate = new Ajv().compile<GrowthEvent[]>({
+  type: 'array', maxItems: 12, uniqueItems: true,
+  items: {
+    type: 'object', additionalProperties: false,
+    required: ['kind', 'date', 'content', 'evidence', 'confidence'],
+    properties: {
+      kind: { enum: kinds },
+      date: { type: 'string' },
+      content: { ...shortText, maxLength: 300 },
+      evidence: { ...shortText, maxLength: 300 },
+      confidence: { type: 'number', minimum: 0, maximum: 1 },
+      skills: {
+        type: 'array', maxItems: 12,
+        items: {
+          type: 'object', additionalProperties: false, required: ['name', 'level'],
+          properties: { name: shortText, level: shortText }
+        }
+      },
+      goal: {
+        type: 'object', additionalProperties: false, required: ['name', 'status'],
+        properties: { name: shortText, status: { enum: ['active', 'completed', 'paused'] } }
+      }
+    }
+  }
+})
+
+export function checkDate(date: string): string {
+  const time = Date.parse(date)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(time)
+      || new Date(time).toISOString().slice(0, 10) !== date) {
+    throw new ToolError('invalid_args', '日期必须为有效的 YYYY-MM-DD')
+  }
+  return date
+}
+
+export async function extract(llm: LlmClient, text: string, createdAt: number): Promise<GrowthEvent[]> {
+  try {
+    assertSafeMemoryText(text)
+  } catch (error) {
+    if (error instanceof ToolError && error.code === 'sensitive') return []
+    throw error
+  }
+  const local = new Date(createdAt)
+  const today = new Date(createdAt - local.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+  const response = await llm.complete({
+    system: renderPrompt('task/growth'),
+    messages: [{ role: 'user', content: JSON.stringify({ today, text }) }],
+    signal: AbortSignal.timeout(30000)
+  })
+  const raw = response.content.flatMap(b => b.type === 'text' ? [b.text] : []).join('').trim()
+  const events: unknown = JSON.parse(raw.replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, ''))
+  if (!validate(events)) throw new Error('成长记录格式错误')
+  assertSafeMemoryText(JSON.stringify(events))
+  for (const event of events) {
+    if (checkDate(event.date) > today || !text.includes(event.evidence) || (event.kind === 'goal' && !event.goal)) {
+      throw new Error('成长记录缺少有效日期、原文或目标')
+    }
+  }
+  return events
+}

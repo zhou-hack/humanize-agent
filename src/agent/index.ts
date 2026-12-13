@@ -231,17 +231,20 @@ export class Agent {
       }
       this.activeContext = context
       const usage = { inputTokens: 0, outputTokens: 0 }
-      const finish = (response: LlmResponse): AgentRunResult => ({
-        conversationId: conversation.id,
-        text: responseText(response),
-        response,
-        toolRounds,
-        truncated: isTruncatedResponse(response),
-        usage: { ...usage },
-        untrustedSeen: context.untrustedSeen
-      })
+      const user = await this.options.memory?.recordMessage({ role: 'user', content: runOptions.text })
+      const finish = (response: LlmResponse): AgentRunResult => {
+        if (user) this.options.memory?.growth?.enqueue(user.message.id)
+        return {
+          conversationId: conversation.id,
+          text: responseText(response),
+          response,
+          toolRounds,
+          truncated: isTruncatedResponse(response),
+          usage: { ...usage },
+          untrustedSeen: context.untrustedSeen
+        }
+      }
 
-      await this.options.memory?.recordMessage({ role: 'user', content: runOptions.text })
       const note = runOptions.modelNote?.trim()
       this.messages.push({
         role: 'user',

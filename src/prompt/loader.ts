@@ -26,6 +26,7 @@ const PROMPT_FILES = {
   'session/handoff-summary': 'session.md#handoff-summary',
   'session/interjection': 'session.md#interjection',
   'session/user-interjection': 'session.md#user-interjection',
+  'task/growth': 'task/growth.md',
   'task/summarize': 'task/summarize.md',
   'task/compact': 'task/compact.md',
   'task/command-judge': 'task/command-judge.md'

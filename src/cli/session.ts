@@ -258,6 +258,7 @@ async function buildAgent(
       requestApproval: options.requestApproval,
       commandJudge: options.commandJudge
     }),
+    ...(options.memory.growth ? [options.memory.growth.tool()] : []),
     ...createMemoryTools({ store: options.memory.store, core: options.memory.core }),
     ...(options.askUser ? createAskUserTools({ requestAnswer: options.askUser }) : []),
     // 始终注册：没有 Tavily Key（或 Tavily 不可用）时回退到 Bing

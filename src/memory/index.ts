@@ -1,3 +1,5 @@
+import { GrowthService } from '../growth/index.js'
+import type { LlmClient } from '../llm/types.js'
 import { CoreMemory } from './core.js'
 import { formatRecentConversationIndex, getRecentConversations } from './recent.js'
 import { MemoryStore, type AppendMessageInput, type Conversation, type StoredMessage } from './store.js'
@@ -10,6 +12,7 @@ import {
 export const CONVERSATION_LIFETIME_MS = 24 * 60 * 60 * 1000
 
 export interface MemoryServiceOptions {
+  growthLlm?: LlmClient
   store?: MemoryStore
   core?: CoreMemory
   summarize: ConversationSummarizer
@@ -24,6 +27,7 @@ export interface MemoryInitializationContext {
 }
 
 export class MemoryService {
+  readonly growth?: GrowthService
   readonly store: MemoryStore
   readonly core: CoreMemory
   readonly summaries: MemorySummaryScheduler
@@ -34,6 +38,7 @@ export class MemoryService {
 
   constructor(options: MemoryServiceOptions) {
     this.store = options.store ?? new MemoryStore()
+    if (options.growthLlm) this.growth = new GrowthService(this.store, options.growthLlm)
     this.core = options.core ?? new CoreMemory()
     this.now = options.now ?? Date.now
     this.summaries = new MemorySummaryScheduler(this.store, options.summarize, {
@@ -128,7 +133,7 @@ export class MemoryService {
 
   async close(): Promise<void> {
     try {
-      await this.summaries.close()
+      await Promise.all([this.summaries.close(), this.growth?.flush()])
     } finally {
       this.store.close()
     }

@@ -30,6 +30,7 @@ async function main(): Promise<void> {
 
     memory = new MemoryService({
       summarize: createLlmSummarizer(llm),
+      growthLlm: llm,
       onSummaryError: (error) => {
         printError('警告：会话总结失败', error)
       }

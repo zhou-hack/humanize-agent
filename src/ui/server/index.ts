@@ -51,6 +51,7 @@ async function main(): Promise<void> {
     await relaySettings.initialize(process.env, (message) => printError('警告', new Error(message)))
     memory = new MemoryService({
       summarize: createLlmSummarizer(llm),
+      growthLlm: llm,
       onSummaryError: (error) => printError('警告：会话总结失败', error)
     })
     const memoryService = memory
