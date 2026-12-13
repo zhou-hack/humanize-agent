@@ -46,12 +46,14 @@ async function check(dir) {
     console.log('空账本回答', (await run(question)).text)
     if (memory.growth.store.query().events.length) throw new Error('将提问误记为经历')
     const ids = []
-    for (const fact of facts) {
+    for (const [index, fact] of facts.entries()) {
       const { id } = await run(fact + ' 请只回复收到。')
       ids.push(id)
       const rows = memory.growth.store.query().events.filter(row => row.conversation_id === id)
       if (!rows.length) throw new Error('未提取成长经历')
       console.log('提取记录', rows.map(row => [row.date, row.content, row.evidence]))
+      const expectedDate = ['2024-09-01', '2025-10-03'][index]
+      if (rows.some(row => row.date !== expectedDate)) throw new Error('历史事件或目标的日期错误')
     }
     const ledger = memory.growth.store
     if (!ledger.query({ skill: 'Vue', from: '2025-10-03', to: '2025-10-03' }).events.length ||
