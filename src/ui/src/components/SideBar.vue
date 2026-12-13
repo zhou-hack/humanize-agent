@@ -93,14 +93,7 @@ function cancelRename() {
 <template>
   <div class="si">
     <div class="side-top">
-      <span class="logo">
-        <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
-          <rect width="36" height="36" rx="12" fill="var(--accent-fill)"/>
-          <circle cx="21" cy="11" r="4" fill="var(--paper-path)"/>
-          <path d="M5 24q8-14 14-5t12 1M10 29q12-1 6-5t4-8" fill="none" stroke="var(--paper-path)" stroke-width="2.4" stroke-linecap="round"/>
-        </svg>
-        enco
-      </span>
+      <img class="enco-logo" src="../assets/enco.svg" alt="enco" width="80" height="20" />
       <span class="grow"></span>
       <button class="ib" title="收起侧栏" aria-label="收起侧栏" @click="emit('collapse')">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>

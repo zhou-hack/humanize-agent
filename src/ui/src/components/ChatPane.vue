@@ -136,7 +136,7 @@ defineExpose({
       <button v-if="sideClosed" class="ib" title="展开侧栏" aria-label="展开侧栏" @click="emit('open-side')">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
       </button>
-      <span v-if="view === 'home' && sideClosed" class="home-brand">enco</span>
+      <img v-if="view === 'home' && sideClosed" class="enco-logo" src="../assets/enco.svg" alt="enco" width="64" height="16" />
       <span v-else class="ttl">{{ title }}</span>
       <span v-if="team && view !== 'home'" class="gc-members" :title="participants.map((p) => p.name).join('、')">
         <span class="gc-stack">

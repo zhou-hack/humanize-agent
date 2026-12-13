@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 10" fill-rule="evenodd" shape-rendering="crispEdges">
+  <g id="glyph-e" transform="translate(0 0)">
+    <path id="letter-e" d="M2 0 H6 V1 H7 V2 H8 V6 H2 V7 H3 V8 H5 V7 H8 V8 H7 V9 H6 V10 H2 V9 H1 V8 H0 V2 H1 V1 H2 Z M3 2 V3 H2 V4 H6 V3 H5 V2 Z" />
+  </g>
+  <g id="glyph-n" transform="translate(10 0)">
+    <path id="letter-n" d="M0 0 H2 V1 H3 V0 H6 V1 H8 V3 H9 V10 H7 V3 H6 V2 H4 V3 H3 V4 H2 V10 H0 Z" />
+  </g>
+  <g id="glyph-c" transform="translate(21 0)">
+    <path id="letter-c" d="M3 0 H7 V1 H8 V2 H9 V4 H7 V3 H6 V2 H4 V3 H3 V4 H2 V7 H3 V8 H6 V7 H7 V6 H9 V8 H8 V9 H7 V10 H3 V9 H1 V7 H0 V3 H1 V2 H2 V1 H3 Z" />
+  </g>
+  <g id="glyph-o" transform="translate(32 0)">
+    <path id="letter-o" d="M2 0 H6 V1 H7 V2 H8 V8 H7 V9 H6 V10 H2 V9 H1 V8 H0 V2 H1 V1 H2 Z M3 2 V3 H2 V7 H3 V8 H5 V7 H6 V3 H5 V2 Z" />
+  </g>
+</svg>
