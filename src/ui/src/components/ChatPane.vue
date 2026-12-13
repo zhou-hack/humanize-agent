@@ -28,7 +28,7 @@ const props = defineProps({
   leadModel: { type: String, default: '' }
 })
 const emit = defineEmits([
-  'send', 'stop', 'send-now', 'retry', 'edit', 'decide', 'answer', 'open-side', 'toggle-trace', 'fork', 'resume',
+  'citation', 'send', 'stop', 'send-now', 'retry', 'edit', 'decide', 'answer', 'open-side', 'toggle-trace', 'fork', 'resume',
   'update:mode', 'update:effort', 'select-workspace', 'history-more', 'history-retry', 'open-relay'
 ])
 
@@ -166,6 +166,7 @@ defineExpose({
             v-for="m in displayMsgs"
             :key="m.id"
             :msg="m"
+            @citation="emit('citation', $event)"
             :can-retry="m.id === retryId"
             :can-edit="view === 'chat' && !composer.running"
             @edit="text => emit('edit', m.id, text)"
