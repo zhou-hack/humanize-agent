@@ -42,7 +42,7 @@ export interface UiRuntimeOptions {
   disableTeam?: boolean
   memory: Pick<
     MemoryService,
-    'startNewConversation' | 'store' | 'currentConversationId' | 'openConversation' | 'switchConversation'
+    'growth' | 'startNewConversation' | 'store' | 'currentConversationId' | 'openConversation' | 'switchConversation'
   >
   createSession: (
     requestApproval: CommandApprovalHandler,
@@ -213,6 +213,13 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
       }
       if (url.pathname === '/api/state' && request.method === 'GET') {
         sendJson(response, 200, await state())
+        return
+      }
+      if (url.pathname === '/api/growth' && request.method === 'GET') {
+        const growth = options.memory.growth
+        if (!growth) throw new HttpError(503, '成长账本未启用')
+        const offset = integerParam(url, 'offset', 0, 0, Number.MAX_SAFE_INTEGER)
+        sendJson(response, 200, growth.store.query({ offset }))
         return
       }
       if (url.pathname === '/api/history' && request.method === 'GET') {
