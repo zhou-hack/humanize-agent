@@ -269,6 +269,14 @@ async function forkFromHistory() {
   chatPane.value?.attach({ kind: 'conversation', id: source.id, title: source.title || '未命名对话' })
 }
 
+async function draftGrowth(text) {
+  growthOpen.value = false
+  history.close()
+  if (window.matchMedia('(max-width:860px)').matches) sideClosed.value = true
+  await nextTick()
+  chatPane.value?.append(text)
+}
+
 async function openGrowthSource(id) {
   if (running.value) {
     showToast('任务结束后可查看来源')
@@ -412,7 +420,7 @@ async function handleRemove(conversation) {
       <TraceDrawer v-else :steps="steps" :agents="agents" :channel="channel" :lead-model="model" :status="status" :tokens="tokens" @close="traceOpen = false" />
     </aside>
 
-    <GrowthDialog v-if="growthOpen" @close="growthOpen = false" @source="openGrowthSource" />
+    <GrowthDialog v-if="growthOpen" @close="growthOpen = false" @source="openGrowthSource" @draft="draftGrowth" />
     <SearchModal
       :open="searchOpen"
       :conversations="history.conversations.value"

@@ -1,9 +1,10 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import GrowthActions from './GrowthActions.vue'
 import { getJson } from '../api'
 import { sample, terms } from '../growthSample'
 
-const emit = defineEmits(['close', 'source'])
+const emit = defineEmits(['close', 'source', 'draft'])
 const dialog = ref(null)
 const demo = ref(false)
 const term = ref(7)
@@ -95,6 +96,7 @@ const states = { active:'进行中', completed:'已完成', paused:'已搁置' }
         <div><span>大一</span><span>大二</span><span>大三</span><span>大四</span></div>
       </section>
       <template v-else>
+        <GrowthActions @draft="emit('draft', $event)" />
         <p role="alert" v-if="error">{{ error }}</p>
         <p role="status" v-if="pending">还有 {{ pending }} 条消息正在整理，完成后自动刷新。</p>
         <p v-if="failed">{{ failed }} 条消息抽取失败，档案可能不完整。</p>

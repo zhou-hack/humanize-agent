@@ -187,6 +187,10 @@ defineExpose({
     addRef(item)
     input.value?.focus()
   },
+  append(text) {
+    draft.value = draft.value ? draft.value + '\n\n' + text : text
+    input.value?.focus()
+  },
   fill(text) {
     draft.value = text
     input.value?.focus()

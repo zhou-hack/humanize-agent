@@ -32,7 +32,7 @@ const emit = defineEmits([
   'update:mode', 'update:effort', 'select-workspace', 'history-more', 'history-retry', 'open-relay'
 ])
 
-const SUGGESTIONS = ['拆解并实现功能', '修复报错', '审阅改动', '解释代码']
+const SUGGESTIONS = ['帮我复盘本周', '根据档案写简历', '模拟项目面试', '对比升学与就业']
 const TEAM_SUGGESTIONS = ['拆成几块并行做', '让两个模型互相审查', '调研后出方案', '修复报错并补测试']
 
 // 群聊头部的参与者：主管加上所有出现过的成员（模型头像叠在一起）
@@ -116,6 +116,7 @@ watch([() => props.msgs, waiting, () => props.queued.length, () => props.channel
 
 defineExpose({
   focus: () => composerRef.value?.focus(),
+  append: (text) => composerRef.value?.append(text),
   fill: (text) => composerRef.value?.fill(text),
   attach: (item) => composerRef.value?.attach(item)
 })
@@ -190,7 +191,7 @@ defineExpose({
     </div>
 
     <div v-if="view !== 'history'" class="dock">
-      <h1 class="hero">{{ team ? '想让团队做什么？' : '想让 Agent 做什么？' }}</h1>
+      <h1 class="hero">{{ team ? '想让团队做什么？' : '这周有什么新进展？' }}</h1>
       <!-- 手机发来的任务正在执行：会话被占用，说明这段时间不能在这里发消息 -->
       <div v-if="composer.phoneBusy" class="phone-busy" role="status">
         <i class="relay-dot wait"></i>
@@ -207,7 +208,7 @@ defineExpose({
         @update:effort="value => emit('update:effort', value)"
         @select-workspace="path => emit('select-workspace', path)" />
       <div class="chips">
-        <button v-for="s in team ? TEAM_SUGGESTIONS : SUGGESTIONS" :key="s" @click="composerRef?.fill(s)">{{ s }}</button>
+        <button v-for="s in team ? TEAM_SUGGESTIONS : SUGGESTIONS" :key="s" @click="composerRef?.append(s)">{{ s }}</button>
       </div>
     </div>
 
