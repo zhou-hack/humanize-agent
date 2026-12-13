@@ -40,7 +40,14 @@ async function preview() {
   busy.value = true
   try {
     const result = await postJson('/api/growth/preview', { text: material.value })
-    rows.value = result.events.map(row => ({ ...row, selected: false }))
+    rows.value = result.events.map(row => {
+      // 摘要可能省掉技术名。只补上在原文出现过的技能，仍由用户逐项核对。
+      const names = (row.skills ?? []).map(skill => skill.name.trim()).filter(name =>
+        row.evidence.toLowerCase().includes(name.toLowerCase()) &&
+        !row.content.toLowerCase().includes(name.toLowerCase()))
+      const detail = names.length ? row.content + '（' + [...new Set(names)].join('、') + '）' : row.content
+      return { ...row, content: detail.length <= 300 ? detail : row.evidence, selected: false }
+    })
   } catch (e) {
     error.value = e.message
   } finally {
