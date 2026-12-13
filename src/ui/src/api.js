@@ -1,3 +1,12 @@
+export async function reviseGrowth(row, event) {
+  const response = await fetch('/api/growth/' + row.id, {
+    method: event === null ? 'DELETE' : 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message_id: row.message_id, version: row.version, event })
+  })
+  return expectJson(response)
+}
+
 export async function getState() {
   const response = await fetch('/api/state')
   return expectJson(response)

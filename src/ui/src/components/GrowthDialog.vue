@@ -1,11 +1,17 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import GrowthEditor from './GrowthEditor.vue'
 import GrowthActions from './GrowthActions.vue'
 import { getJson } from '../api'
 import { sample, terms } from '../growthSample'
 
 const emit = defineEmits(['close', 'source', 'draft'])
 const dialog = ref(null)
+const editing = ref(null)
+function finishEdit() {
+  editing.value = null
+  refresh()
+}
 const demo = ref(false)
 const term = ref(7)
 const records = ref([])
@@ -31,7 +37,9 @@ async function refresh() {
     records.value = [...new Map(rows.map(row => [row.id, row])).values()]
     pending.value = page.pending
     failed.value = page.failed
-    if (pending.value) timer = setTimeout(refresh, 3000)
+    if (pending.value) timer = setTimeout(() => {
+      if (editing.value === null) refresh()
+    }, 3000)
   } catch (e) {
     error.value = e.message
   } finally {
@@ -86,8 +94,8 @@ const states = { active:'进行中', completed:'已完成', paused:'已搁置' }
     <div class="growth-scroll">
       <div class="growth-actions">
         <button class="btn" :aria-pressed="!demo" @click="demo = false">我的记录</button>
-        <button class="btn" :aria-pressed="demo" @click="demo = true">四年示例</button>
-        <button v-if="!demo" class="link" :disabled="loading" @click="refresh">{{ loading ? '读取中…' : '刷新' }}</button>
+        <button class="btn" :aria-pressed="demo" @click="demo = true" :disabled="editing !== null">四年示例</button>
+        <button v-if="!demo" class="link" :disabled="loading || editing !== null" @click="refresh">{{ loading ? '读取中…' : '刷新' }}</button>
       </div>
       <section v-if="demo" class="growth-term">
         <strong>林遥 · {{ terms[term] }}</strong>
@@ -96,7 +104,7 @@ const states = { active:'进行中', completed:'已完成', paused:'已搁置' }
         <div><span>大一</span><span>大二</span><span>大三</span><span>大四</span></div>
       </section>
       <template v-else>
-        <GrowthActions @draft="emit('draft', $event)" />
+        <GrowthActions v-if="editing === null" @draft="emit('draft', $event)" />
         <p role="alert" v-if="error">{{ error }}</p>
         <p role="status" v-if="pending">还有 {{ pending }} 条消息正在整理，完成后自动刷新。</p>
         <p v-if="failed">{{ failed }} 条消息抽取失败，档案可能不完整。</p>
@@ -129,7 +137,13 @@ const states = { active:'进行中', completed:'已完成', paused:'已搁置' }
             <time>{{ row.date }} · {{ kinds[row.kind] }}</time>
             <h4>{{ row.content }}</h4>
             <blockquote>“{{ row.evidence }}”</blockquote>
-            <button v-if="!demo" class="link" @click="emit('source', row.conversation_id)">查看来源对话 ↗</button>
+            <div v-if="!demo" class="growth-row-actions">
+              <button class="link" :disabled="editing !== null" @click="emit('source', row.conversation_id)">查看来源对话 ↗</button>
+              <button class="link" :disabled="editing !== null" @click="editing = row.id">更正</button>
+              <span v-if="row.version">已更正</span>
+            </div>
+            <GrowthEditor v-if="!demo && editing === row.id" :row="row" :kinds="kinds" :states="states"
+              @cancel="finishEdit" @saved="finishEdit" />
           </article>
         </section>
       </div>
