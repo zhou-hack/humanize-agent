@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
+import GrowthIcon from './GrowthIcon.vue'
 import { postJson } from '../api'
 import { kinds } from '../growthReport'
 
@@ -63,8 +64,8 @@ function draft() {
 </script>
 
 <template>
-  <details class="growth-form growth-material">
-    <summary>从材料整理经历</summary>
+  <section class="growth-form growth-sheet growth-material">
+    <h3><GrowthIcon name="material" />从材料整理经历</h3>
     <form @submit.prevent="preview">
       <label>选择 UTF-8 文件（TXT、MD、CSV）
         <input type="file" accept=".txt,.md,.csv" :disabled="busy" @change="readFile" />
@@ -90,5 +91,5 @@ function draft() {
       </div>
       <button class="btn pri" :disabled="!valid" @click="draft">填入对话框（{{ selected.length }}）</button>
     </template>
-  </details>
+  </section>
 </template>

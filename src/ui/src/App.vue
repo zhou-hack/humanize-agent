@@ -27,7 +27,9 @@ const sideClosed = ref(window.matchMedia('(max-width:860px)').matches)
 const traceOpen = ref(false)
 const growthOpen = ref(false)
 const citation = ref('')
-function openGrowth(marker = '') {
+const growthSection = ref('records')
+function openGrowth(marker = '', section = 'records') {
+  growthSection.value = section
   citation.value = marker
   growthOpen.value = true
 }
@@ -346,7 +348,7 @@ async function handleRemove(conversation) {
     class="app"
     :data-side="sideClosed ? 'closed' : 'open'"
     :data-trace="traceOpen && traceShown ? 'open' : 'closed'">
-    <aside class="side">
+    <aside class="side" :inert="sideClosed">
       <SideBar
         :groups="groups"
         :active-id="activeId"
@@ -400,6 +402,7 @@ async function handleRemove(conversation) {
       @edit="handleEdit"
       @decide="decide"
       @answer="answerQuestion"
+      @growth="openGrowth('', $event)"
       @citation="openGrowth"
       @open-side="sideClosed = false"
       @toggle-trace="traceOpen = !traceOpen"
@@ -426,7 +429,7 @@ async function handleRemove(conversation) {
       <TraceDrawer v-else :steps="steps" :agents="agents" :channel="channel" :lead-model="model" :status="status" :tokens="tokens" @close="traceOpen = false" />
     </aside>
 
-    <GrowthDialog v-if="growthOpen" :citation="citation" @close="growthOpen = false" @source="openGrowthSource" @draft="draftGrowth" />
+    <GrowthDialog v-if="growthOpen" :citation="citation" :section="growthSection" @close="growthOpen = false" @source="openGrowthSource" @draft="draftGrowth" />
     <SearchModal
       :open="searchOpen"
       :conversations="history.conversations.value"

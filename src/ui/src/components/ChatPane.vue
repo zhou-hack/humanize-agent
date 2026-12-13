@@ -1,5 +1,7 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
+import TrailScene from './TrailScene.vue'
+import GrowthIcon from './GrowthIcon.vue'
 import MessageItem from './MessageItem.vue'
 import GroupThread from './GroupThread.vue'
 import ModelAvatar from './ModelAvatar.vue'
@@ -28,11 +30,17 @@ const props = defineProps({
   leadModel: { type: String, default: '' }
 })
 const emit = defineEmits([
-  'citation', 'send', 'stop', 'send-now', 'retry', 'edit', 'decide', 'answer', 'open-side', 'toggle-trace', 'fork', 'resume',
+  'growth', 'citation', 'send', 'stop', 'send-now', 'retry', 'edit', 'decide', 'answer', 'open-side', 'toggle-trace', 'fork', 'resume',
   'update:mode', 'update:effort', 'select-workspace', 'history-more', 'history-retry', 'open-relay'
 ])
 
-const SUGGESTIONS = ['帮我复盘本周', '根据档案写简历', '模拟项目面试', '对比升学与就业']
+const SUGGESTIONS = [
+  ['review', '本周复盘', '回顾进展与难点', '请帮我复盘本周的成长记录，找出一件下周值得继续做的事。'],
+  ['resume', '简历打磨', '整理项目经历', '请从成长档案中找出适合写进实习简历的项目，帮我提炼有依据的成果。'],
+  ['interview', '模拟面试', '练习项目表达', '请围绕我的项目经历模拟面试，每次只问一个问题。'],
+  ['paths', '方向探索', '比较升学和就业', '结合我的经历，比较升学和就业两条路径，给我一个本周可以验证的建议。']
+]
+const today = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' }).format(new Date())
 const TEAM_SUGGESTIONS = ['拆成几块并行做', '让两个模型互相审查', '调研后出方案', '修复报错并补测试']
 
 // 群聊头部的参与者：主管加上所有出现过的成员（模型头像叠在一起）
@@ -128,7 +136,8 @@ defineExpose({
       <button v-if="sideClosed" class="ib" title="展开侧栏" aria-label="展开侧栏" @click="emit('open-side')">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
       </button>
-      <span class="ttl">{{ title }}</span>
+      <span v-if="view === 'home' && sideClosed" class="home-brand">伴行</span>
+      <span v-else class="ttl">{{ title }}</span>
       <span v-if="team && view !== 'home'" class="gc-members" :title="participants.map((p) => p.name).join('、')">
         <span class="gc-stack">
           <ModelAvatar v-for="p in participants.slice(0, 5)" :key="p.id" :model="p.model" :name="p.name" :size="22" />
@@ -136,6 +145,9 @@ defineExpose({
         <span class="gc-count">{{ participants.length }} 位{{ busyCount ? ` · ${busyCount} 位在忙` : '' }}</span>
       </span>
       <span class="grow"></span>
+      <button v-if="view === 'home'" class="ghost home-checkin" :disabled="composer.busy" @click="emit('growth', 'checkin')">
+        <GrowthIcon name="review" />本周打卡
+      </button>
       <button v-if="view === 'chat' || traceAvailable" class="ghost" :class="{ on: traceOpen }" @click="emit('toggle-trace')">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h6"/></svg>
         {{ view === 'chat' ? '执行轨迹' : '团队回看' }}
@@ -192,7 +204,14 @@ defineExpose({
     </div>
 
     <div v-if="view !== 'history'" class="dock">
-      <h1 class="hero">{{ team ? '想让团队做什么？' : '这周有什么新进展？' }}</h1>
+      <div v-if="view === 'home'" class="home-intro">
+        <div>
+          <p class="home-date">{{ today.replace('星期', ' · 星期') }}</p>
+          <h1 class="hero">这周有什么新进展？</h1>
+          <p class="home-sub">和伴行聊聊学习、项目，或是还没想好的下一步。</p>
+        </div>
+        <TrailScene />
+      </div>
       <!-- 手机发来的任务正在执行：会话被占用，说明这段时间不能在这里发消息 -->
       <div v-if="composer.phoneBusy" class="phone-busy" role="status">
         <i class="relay-dot wait"></i>
@@ -208,8 +227,19 @@ defineExpose({
         @update:mode="value => emit('update:mode', value)"
         @update:effort="value => emit('update:effort', value)"
         @select-workspace="path => emit('select-workspace', path)" />
-      <div class="chips">
-        <button v-for="s in team ? TEAM_SUGGESTIONS : SUGGESTIONS" :key="s" @click="composerRef?.append(s)">{{ s }}</button>
+      <div v-if="view === 'home' && !team" class="home-tools">
+        <button v-for="[icon, label, hint, prompt] in SUGGESTIONS" :key="icon" @click="composerRef?.append(prompt)">
+          <GrowthIcon :name="icon" />
+          <span>{{ label }}<small>{{ hint }}</small></span>
+        </button>
+      </div>
+      <div v-else-if="team" class="chips">
+        <button v-for="s in TEAM_SUGGESTIONS" :key="s" @click="composerRef?.append(s)">{{ s }}</button>
+      </div>
+      <div v-if="view === 'home'" class="home-links">
+        <button @click="emit('growth', 'records')">查看成长档案</button>
+        <span aria-hidden="true">·</span>
+        <button @click="emit('growth', 'material')">从材料整理经历</button>
       </div>
     </div>
 

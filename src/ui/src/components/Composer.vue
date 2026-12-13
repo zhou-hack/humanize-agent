@@ -57,7 +57,7 @@ const placeholder = computed(() => {
       ? '在群里说点什么…  @成员名 单独发给他，不 @ 发给所有人'
       : '向团队描述任务…，输入 @ 引用模块或历史对话'
   }
-  return props.running && props.members.length ? '描述任务…，运行中输入 @成员名 内容 直接发到频道' : '描述任务…，输入 @ 引用模块或历史对话'
+  return props.running && props.members.length ? '描述任务…，运行中输入 @成员名 内容 直接发到频道' : '聊聊近况，输入 @ 引用对话或工具…'
 })
 const sendTitle = computed(() => {
   if (props.phoneBusy) return '正在处理手机发来的任务，请稍候'
@@ -231,7 +231,7 @@ defineExpose({
     <textarea
       ref="input"
       v-model="draft"
-      class="box-input"
+      class="box-input" aria-label="对话内容"
       :placeholder="placeholder"
       rows="2"
       @keydown="onKey"
@@ -278,8 +278,8 @@ defineExpose({
 
       <Popover :open="openPop === 'eff'" align="right" width="300px" @close="close('eff')">
         <template #trigger>
-          <button class="chip" :class="{ open: openPop === 'eff', ultra: effort === 'ultra' }" :disabled="locked" @click="toggle('eff')">
-            推理强度 <b>{{ effortLabel(effort) }}</b>
+          <button class="chip" :class="{ open: openPop === 'eff', ultra: effort === 'ultra' }" :aria-label="'推理强度：' + effortLabel(effort)" :disabled="locked" @click="toggle('eff')">
+            <span class="eff-label">推理强度</span><b>{{ effortLabel(effort) }}</b>
             <svg class="chev" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="m6 9 6 6 6-6"/></svg>
           </button>
         </template>

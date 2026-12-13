@@ -93,20 +93,27 @@ function cancelRename() {
 <template>
   <div class="si">
     <div class="side-top">
-      <span class="logo">humanize</span>
+      <span class="logo">
+        <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
+          <rect width="36" height="36" rx="12" fill="var(--accent-fill)"/>
+          <circle cx="21" cy="11" r="4" fill="var(--paper-path)"/>
+          <path d="M5 24q8-14 14-5t12 1M10 29q12-1 6-5t4-8" fill="none" stroke="var(--paper-path)" stroke-width="2.4" stroke-linecap="round"/>
+        </svg>
+        伴行
+      </span>
       <span class="grow"></span>
       <button class="ib" title="收起侧栏" aria-label="收起侧栏" @click="emit('collapse')">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
       </button>
     </div>
 
-    <button class="nav" :disabled="running || busy" @click="emit('new-chat')">
+    <button class="nav nav-new" :disabled="running || busy" @click="emit('new-chat')">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
       新对话
     </button>
     <button class="nav" @click="emit('search')">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      搜索<span class="kbd">Ctrl K</span>
+      搜索对话<span class="kbd">Ctrl K</span>
     </button>
     <button class="nav" :disabled="running || busy" @click="emit('growth')">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
@@ -128,7 +135,7 @@ function cancelRename() {
     -->
 
     <div class="side-scroll">
-      <div class="sec">工作区</div>
+      <div class="sec">对话记录</div>
       <div v-if="error" class="side-err">
         <span>{{ error }}</span>
         <button class="link" @click="emit('retry')">重试</button>
@@ -198,7 +205,7 @@ function cancelRename() {
     </div>
 
     <div class="side-foot">
-      <span class="me">Jinbin<small>本机</small></span>
+      <span class="me">本机工作区</span>
       <span class="grow"></span>
       <button class="ib" title="模型设置" aria-label="模型设置" @click="emit('settings')">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
