@@ -46,7 +46,7 @@ async function submit() {
       <template v-else>
         <label>近期目标<textarea v-model="form.goal" maxlength="120" rows="3" placeholder="例如，这学期第一次参加校赛"></textarea></label>
         <p v-if="!filled">请填写目标，或返回上一步补充一项资料。</p>
-        <p>保存时会在本机生成「我的成长起点」来源对话，不调用模型。</p>
+        <p>资料保存在本机成长档案中，不调用模型。</p>
       </template>
       <p v-if="error" role="alert">{{ error }}</p>
       <div class="growth-row-actions">

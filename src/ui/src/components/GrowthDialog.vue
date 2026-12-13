@@ -198,7 +198,8 @@ function polygon(ratio) {
               <h4>{{ row.content }}</h4>
               <blockquote>“{{ row.evidence }}”</blockquote>
               <div v-if="!demo" class="growth-row-actions">
-                <button class="link" :disabled="editing !== null" @click="emit('source', row.conversation_id)">查看来源对话 ↗</button>
+                <span v-if="row.initial">建档填写</span>
+                <button v-else class="link" :disabled="editing !== null" @click="emit('source', row.conversation_id)">查看来源对话 ↗</button>
                 <button class="link" :disabled="editing !== null" @click="editing = row.id">更正</button>
                 <span v-if="row.version">已更正</span>
               </div>

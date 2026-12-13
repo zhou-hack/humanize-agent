@@ -162,7 +162,10 @@ async function openFromHash(initial = false) {
       if (!hasLive.value) await restoreConversation(target)
       return
     }
-    await history.openById(target)
+    if (await history.openById(target) === 'growth') {
+      window.history.replaceState(null, '', location.pathname + location.search)
+      openGrowth()
+    }
   } catch {
     showToast('对话不存在或已被删除')
     history.close()

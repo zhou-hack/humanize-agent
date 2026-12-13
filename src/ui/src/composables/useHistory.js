@@ -98,6 +98,7 @@ export function useHistory() {
     const known = conversations.value.find((item) => item.id === id)
     if (known) return open(known)
     const data = await getHistoryMessages(id, 0)
+    if (data.conversation.source === 'growth') return 'growth'
     return open(data.conversation)
   }
 
