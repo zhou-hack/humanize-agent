@@ -142,6 +142,7 @@ src/
 - 工作区边界：canonical path、防路径穿越、防符号链接逃逸；`WorkspaceManager` 支持默认目录与用户选择目录。
 - 跨平台：文件与搜索均为纯 Node.js 实现，不依赖 `grep`/`rg`，Windows 与 Linux 行为一致。
 - 网页搜索：`web_search` 使用原生 `fetch` 调用 Tavily，支持 `query`、1–20 条结果、四档 `search_depth` 和可选 answer；配置 `TAVILY_API_KEY` 后在 `workspace/approval` 均注册，未配置则不显示。默认 30 秒超时，HTTP、网络和响应错误受控且不泄露错误正文，仅返回标题、链接、摘要等精简字段，结果标记为不可信。
+- 成长技能位于 src/data/tools/skill/builtin 下，包含 growth-review、growth-resume、growth-interview、growth-paths 和 growth-year。CLI 与网页共用技能索引，以 query_growth 查询本人经历。
 - 内置 Skill：`src/data/tools/skill/builtin/<name>/SKILL.md` 提供 frontmatter 与正文，系统只注入索引，`read_skill` 按需读取正文并标记不可信；加载校验 64 KiB、UTF-8、目录名称和链接边界。
 - 内置 MCP：`src/data/tools/mcp/builtin/servers.json` 声明本地 stdio 服务器，支持分页发现、原名调用、30 秒默认超时和 `mcp__<server>__<tool>` 命名；单服务器失败警告降级，远程 HTTP/SSE/OAuth 暂未实现。
 
