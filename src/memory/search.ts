@@ -39,6 +39,8 @@ export interface ConversationMessagePage {
   limit: number
   messages: Array<{
     role: string
+    calls?: Array<{ id: string; name: string; input: unknown }>
+    tool?: { id: unknown; name: unknown; result: unknown }
     text: string
     created_at: number
   }>
@@ -103,7 +105,8 @@ export function getConversationMessages(
   store: MemoryStore,
   id: string,
   offset = 0,
-  limit = DEFAULT_CONVERSATION_PAGE_SIZE
+  limit = DEFAULT_CONVERSATION_PAGE_SIZE,
+  includeTools = false
 ): ConversationMessagePage {
   assertNonNegativeInteger(offset, 'offset')
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_CONVERSATION_PAGE_SIZE) {
@@ -117,12 +120,28 @@ export function getConversationMessages(
     offset,
     limit,
     messages: rows.slice(0, limit).map((message) => ({
+      ...(includeTools ? toolDetails(message) : {}),
       role: message.role,
       text: message.role === 'tool' ? summarizeToolMessage(message) : message.text,
       created_at: message.createdAt
     })),
     has_more: rows.length > limit
   }
+}
+
+// 仅网页回放需要结构化调用，记忆检索仍使用摘要。不要回传思考块或签名。
+function toolDetails(message: StoredMessage) {
+  const content = message.content
+  if (message.role === 'assistant' && Array.isArray(content)) {
+    const calls = content.filter(block => block?.type === 'tool_use')
+      .map(({ id, name, input }) => ({ id, name, input }))
+    if (calls.length) return { calls }
+  }
+  if (message.role === 'tool' && content && typeof content === 'object' && 'result' in content) {
+    const { toolUseId, name, result } = content as Record<string, unknown>
+    return { tool: { id: toolUseId, name, result } }
+  }
+  return {}
 }
 
 export function escapeFtsPhrase(query: string): string {

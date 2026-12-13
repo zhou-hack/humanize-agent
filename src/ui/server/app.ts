@@ -340,7 +340,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
         const offset = integerParam(url, 'offset', 0, 0, Number.MAX_SAFE_INTEGER)
         const limit = integerParam(url, 'limit', 50, 1, 100)
         sendJson(response, 200, {
-          ...getConversationMessages(options.memory.store, id, offset, limit),
+          ...getConversationMessages(options.memory.store, id, offset, limit, true),
           conversation: historyConversation(conversation),
           read_only: !isCurrent
         })
@@ -645,6 +645,9 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
             throw new HttpError(400, 'text 不能为空')
           }
           const effort = parseEffort(body.effort)
+          if (body.expected_conversation_id !== undefined && body.expected_conversation_id !== options.memory.currentConversationId) {
+            throw new HttpError(412, '当前对话已切换，请重新打开要继续的对话')
+          }
           // 修改/重试：从第 N 条用户消息起截断当前对话，再用新文本重新生成
           if (body.rewind_user_index !== undefined) {
             const index = body.rewind_user_index
