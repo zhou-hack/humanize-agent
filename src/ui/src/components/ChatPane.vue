@@ -10,6 +10,7 @@ import ToolIcon from './ToolIcon.vue'
 import Composer from './Composer.vue'
 import { argSummary } from '../toolSummary'
 import { parseRefs } from '../convRefs'
+import { homeIntro } from '../homeIntro'
 
 const props = defineProps({
   view: { type: String, default: 'home' },
@@ -41,7 +42,6 @@ const SUGGESTIONS = [
   ['interview', '模拟面试', '练习项目表达', '请围绕我的项目经历模拟面试，每次只问一个问题。'],
   ['paths', '方向探索', '比较升学和就业', '结合我的经历，比较升学和就业两条路径，给我一个本周可以验证的建议。']
 ]
-const today = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' }).format(new Date())
 const TEAM_SUGGESTIONS = ['拆成几块并行做', '让两个模型互相审查', '调研后出方案', '修复报错并补测试']
 
 // 群聊头部的参与者：主管加上所有出现过的成员（模型头像叠在一起）
@@ -85,6 +85,24 @@ const displayMsgs = computed(() => {
   return out
 })
 const composerRef = ref(null)
+const intro = ref(homeIntro(new Date()))
+let visit = 0
+watch(() => props.view, (view, _, cleanup) => {
+  if (view !== 'home') return
+  const current = visit++
+  const refresh = () => {
+    const next = homeIntro(new Date(), current)
+    if (composerRef.value?.hasDraft()) intro.value.date = next.date
+    else intro.value = next
+  }
+  refresh()
+  const timer = setInterval(refresh, 60000)
+  document.addEventListener('visibilitychange', refresh)
+  cleanup(() => {
+    clearInterval(timer)
+    document.removeEventListener('visibilitychange', refresh)
+  })
+}, { immediate: true })
 
 // 重试只给实时对话里、任务已结束时的最后一条回复
 const retryId = computed(() => {
@@ -207,9 +225,9 @@ defineExpose({
     <div v-if="view !== 'history'" class="dock">
       <div v-if="view === 'home'" class="home-intro">
         <div>
-          <p class="home-date">{{ today.replace('星期', ' · 星期') }}</p>
-          <h1 class="hero">这周有什么新进展？</h1>
-          <p class="home-sub">和 enco 聊聊学习、项目，或是还没想好的下一步。</p>
+          <p class="home-date">{{ intro.date }}</p>
+          <h1 class="hero">{{ intro.title }}</h1>
+          <p class="home-sub">{{ intro.subtitle }}</p>
         </div>
         <TrailScene />
       </div>

@@ -183,6 +183,7 @@ function pickMode(id) {
 }
 
 defineExpose({
+  hasDraft: () => Boolean(draft.value || refs.value.length),
   attach(item) {
     addRef(item)
     input.value?.focus()
