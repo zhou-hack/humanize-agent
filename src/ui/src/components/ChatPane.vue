@@ -136,7 +136,7 @@ defineExpose({
       <button v-if="sideClosed" class="ib" title="展开侧栏" aria-label="展开侧栏" @click="emit('open-side')">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
       </button>
-      <span v-if="view === 'home' && sideClosed" class="home-brand">伴行</span>
+      <span v-if="view === 'home' && sideClosed" class="home-brand">enco</span>
       <span v-else class="ttl">{{ title }}</span>
       <span v-if="team && view !== 'home'" class="gc-members" :title="participants.map((p) => p.name).join('、')">
         <span class="gc-stack">
@@ -208,7 +208,7 @@ defineExpose({
         <div>
           <p class="home-date">{{ today.replace('星期', ' · 星期') }}</p>
           <h1 class="hero">这周有什么新进展？</h1>
-          <p class="home-sub">和伴行聊聊学习、项目，或是还没想好的下一步。</p>
+          <p class="home-sub">和 enco 聊聊学习、项目，或是还没想好的下一步。</p>
         </div>
         <TrailScene />
       </div>

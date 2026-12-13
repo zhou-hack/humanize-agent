@@ -99,7 +99,7 @@ function cancelRename() {
           <circle cx="21" cy="11" r="4" fill="var(--paper-path)"/>
           <path d="M5 24q8-14 14-5t12 1M10 29q12-1 6-5t4-8" fill="none" stroke="var(--paper-path)" stroke-width="2.4" stroke-linecap="round"/>
         </svg>
-        伴行
+        enco
       </span>
       <span class="grow"></span>
       <button class="ib" title="收起侧栏" aria-label="收起侧栏" @click="emit('collapse')">
