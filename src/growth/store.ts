@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { ToolError } from '../tools/tool_calling/errors.js'
-import { checkDate, type GrowthEvent } from './extract.js'
+import { checkDate, correctedEvent, type GrowthEvent } from './extract.js'
 
 export interface GrowthQuery {
   from?: string
@@ -28,6 +28,10 @@ export class GrowthStore {
         UNIQUE(message_id, date, kind, content)
       );
       CREATE INDEX IF NOT EXISTS growth_dates ON growth_events(date, message_id);
+      CREATE TABLE IF NOT EXISTS growth_edits (
+        event_id INTEGER PRIMARY KEY REFERENCES growth_events(id) ON DELETE CASCADE,
+        version INTEGER NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS growth_skills (
         event_id INTEGER NOT NULL REFERENCES growth_events(id) ON DELETE CASCADE,
         name TEXT NOT NULL COLLATE NOCASE, level TEXT NOT NULL,
@@ -69,15 +73,46 @@ export class GrowthStore {
             id, event.date, event.kind, event.content.trim(), event.evidence, event.confidence
           )
           if (!row.changes) continue
-          for (const skill of event.skills ?? []) {
-            this.db.prepare('INSERT OR IGNORE INTO growth_skills(event_id, name, level) VALUES (?, ?, ?)')
-              .run(row.lastInsertRowid, skill.name.trim(), skill.level.trim())
-          }
-          if (event.goal) {
-            this.db.prepare('INSERT INTO growth_goals(event_id, name, status) VALUES (?, ?, ?)')
-              .run(row.lastInsertRowid, event.goal.name.trim(), event.goal.status)
-          }
+          this.saveDetails(row.lastInsertRowid, event)
         }
+      }
+      this.db.exec('COMMIT')
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  private saveDetails(id: number | bigint, event: GrowthEvent): void {
+    for (const skill of event.skills ?? []) {
+      this.db.prepare('INSERT OR IGNORE INTO growth_skills(event_id, name, level) VALUES (?, ?, ?)')
+        .run(id, skill.name.trim(), skill.level.trim())
+    }
+    if (event.goal) {
+      this.db.prepare('INSERT INTO growth_goals(event_id, name, status) VALUES (?, ?, ?)')
+        .run(id, event.goal.name.trim(), event.goal.status)
+    }
+  }
+
+  revise(id: number, messageId: number, version: number, input: unknown, remove: boolean): void {
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const row = this.db.prepare(`SELECT e.evidence, coalesce(r.version, 0) AS version
+        FROM growth_events e LEFT JOIN growth_edits r ON r.event_id = e.id
+        WHERE e.id = ? AND e.message_id = ?`).get(id, messageId)
+      if (!row) throw new ToolError('not_found', '记录已不存在')
+      if (version !== row.version) throw new ToolError('conflict', '记录已更改，请刷新后重试')
+      if (remove) {
+        this.db.prepare('DELETE FROM growth_events WHERE id = ?').run(id)
+      } else {
+        const event = correctedEvent(input, String(row.evidence))
+        const result = this.db.prepare(`UPDATE OR IGNORE growth_events SET date = ?, kind = ?, content = ?
+          WHERE id = ?`).run(event.date, event.kind, event.content.trim(), id)
+        if (!result.changes) throw new ToolError('conflict', '同一消息已有相同记录')
+        this.db.prepare('DELETE FROM growth_skills WHERE event_id = ?').run(id)
+        this.db.prepare('DELETE FROM growth_goals WHERE event_id = ?').run(id)
+        this.saveDetails(id, event)
+        this.db.prepare('INSERT OR REPLACE INTO growth_edits(event_id, version) VALUES (?, ?)').run(id, version + 1)
       }
       this.db.exec('COMMIT')
     } catch (error) {
@@ -92,8 +127,9 @@ export class GrowthStore {
     if (from && to && from > to) throw new ToolError('invalid_args', '起始日期不能晚于截止日期')
     const rows = this.db.prepare(`
       SELECT e.*, m.conversation_id, m.created_at AS recorded_at,
-        g.name AS goal, g.status AS goal_status
+        g.name AS goal, g.status AS goal_status, coalesce(r.version, 0) AS version
       FROM growth_events e JOIN messages m ON m.id = e.message_id
+      LEFT JOIN growth_edits r ON r.event_id = e.id
       LEFT JOIN growth_goals g ON g.event_id = e.id
       WHERE e.date BETWEEN ? AND ? AND (? IS NULL OR e.kind = ?)
         AND (? IS NULL OR instr(g.name, ?) > 0)

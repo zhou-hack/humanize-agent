@@ -1,3 +1,4 @@
+import { ToolError } from '../../tools/tool_calling/errors.js'
 import { randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { readFile, readdir, realpath, stat } from 'node:fs/promises'
@@ -220,6 +221,25 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
         if (!growth) throw new HttpError(503, '成长账本未启用')
         const offset = integerParam(url, 'offset', 0, 0, Number.MAX_SAFE_INTEGER)
         sendJson(response, 200, growth.store.query({ offset }))
+        return
+      }
+      const growthMatch = /^\/api\/growth\/([1-9]\d*)$/.exec(url.pathname)
+      if (growthMatch && (request.method === 'PUT' || request.method === 'DELETE')) {
+        const growth = options.memory.growth
+        if (!growth) throw new HttpError(503, '成长账本未启用')
+        const body = await readJson(request)
+        if (active || runStarting || bridgeRun || bridgeStarting || archiving) throw new HttpError(409, '任务期间不能修改档案')
+        const id = Number(growthMatch[1])
+        const { message_id: messageId, version } = body
+        if (!Number.isSafeInteger(id) || typeof messageId !== 'number' || !Number.isSafeInteger(messageId)
+          || typeof version !== 'number' || !Number.isSafeInteger(version)) throw new HttpError(400, '记录编号或版本无效')
+        try {
+          growth.store.revise(id, messageId, version, body.event, request.method === 'DELETE')
+        } catch (error) {
+          if (!(error instanceof ToolError)) throw error
+          throw new HttpError(error.code === 'not_found' ? 404 : error.code === 'conflict' ? 409 : 400, error.message)
+        }
+        sendJson(response, 200, { ok: true })
         return
       }
       if (url.pathname === '/api/history' && request.method === 'GET') {

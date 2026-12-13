@@ -43,6 +43,22 @@ const validate = new Ajv().compile<GrowthEvent[]>({
   }
 })
 
+export function correctedEvent(input: unknown, evidence: string): GrowthEvent {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new ToolError('invalid_args', '请提供更正后的记录')
+  }
+  const rows: unknown = [{ ...input, evidence, confidence: 1 }]
+  if (!validate(rows) || !rows[0] || (rows[0].kind === 'goal' && !rows[0].goal)) {
+    throw new ToolError('invalid_args', '请检查类别、内容、技能和目标字段')
+  }
+  const event = rows[0]
+  checkDate(event.date)
+  const names = event.skills?.map(s => s.name.trim().toLowerCase()) ?? []
+  if (new Set(names).size !== names.length) throw new ToolError('invalid_args', '技能名称不能重复')
+  assertSafeMemoryText(JSON.stringify(event))
+  return event
+}
+
 export function checkDate(date: string): string {
   const time = Date.parse(date)
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(time)
