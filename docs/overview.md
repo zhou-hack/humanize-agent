@@ -286,6 +286,7 @@ TAVILY_API_KEY=                  # 可选；配置后注册 web_search
 
 - 项目说明与使用指南：[README.md](../README.md)
 - 多 Agent 团队设计：[docs/multi-agent.md](multi-agent.md)
+- 伴行（大学生成长合伙人）设计草案：[docs/design1.md](design1.md)
 - 项目协作与 Git 身份规则：[AGENTS.md](../AGENTS.md)
 - MiniMax-M3.1-Flash 思考强度实测（不可关闭思考，可选 low–max，默认接近 high）：[effort.md](../effort.md)
 - 记忆设计：[src/memory/DESIGN.md](../src/memory/DESIGN.md)

@@ -327,6 +327,7 @@ npm run bridge     # 用命令行启动手机转交的桥接（也可以直接�
 ## 文档
 
 - [项目概览与当前实现状态](docs/overview.md)
+- [伴行：大学生成长合伙人设计草案](docs/design1.md)
 - [项目协作规则](AGENTS.md)
 - [记忆设计](src/memory/DESIGN.md)
 - [工具调用设计](src/tools/tool_calling/DESIGN.md)
