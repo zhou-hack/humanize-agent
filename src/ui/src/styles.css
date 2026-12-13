@@ -131,6 +131,7 @@ pre{margin:0}
 /* ---------- 主区 ---------- */
 .head{display:flex;align-items:center;gap:8px;padding:10px 16px;min-height:52px}
 .ttl{font-size:14px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.head .ghost{flex:none;white-space:nowrap}
 .ghost{display:flex;align-items:center;gap:6px;padding:5px 11px;border-radius:8px;font-size:13px;color:var(--muted);transition:background-color .15s,color .15s}
 .ghost:hover,.ghost.on{background:var(--hover);color:var(--text)}
 .scroll{flex:1;overflow:auto}
@@ -190,7 +191,6 @@ pre{margin:0}
 .chips{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:22px;animation:rise-in .5s .08s var(--ease-out) both}
 .chips button{padding:7px 14px;border:1px solid var(--line);border-radius:99px;font-size:13.5px;color:var(--muted);transition:background-color .15s,color .15s,border-color .15s}
 .chips button:hover{background:var(--card);color:var(--text);border-color:var(--line2)}
-.ro{display:flex;align-items:center;gap:12px;justify-content:center;padding:14px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
 @keyframes rise-in{from{opacity:0;transform:translateY(8px)}}
 
 /* ---------- 输入框 ---------- */

@@ -111,7 +111,8 @@ const groups = computed(() => {
 
 const composerProps = computed(() => ({
   running: running.value,
-  busy: newChatBusy.value,
+  historyId: history.selected.value?.id,
+  busy: newChatBusy.value || (viewingHistory.value && (running.value || history.messagesLoading.value || Boolean(history.messagesError.value))),
   // 手机发来的任务正在执行时会话被占用，输入框暂时不能发送
   phoneBusy: phoneRunning.value,
   mode: mode.value,
@@ -217,6 +218,11 @@ watch(running, (value, previous) => {
   // 任务结束后取回完整的频道消息（含私聊），刷新后也能回看
   if (previous && !value) {
     void history.load()
+    const returned = takeReturnedText()
+    if (returned) {
+      chatPane.value?.append(returned)
+      showToast(phoneRunning.value ? '手机任务正在执行，消息已退回输入框' : '会话已切换，请重新打开目标对话后发送')
+    }
     // void loadChannel()
   }
 })
@@ -232,14 +238,14 @@ function focusSoon() {
 }
 
 async function handleSend(text) {
-  history.close()
-  await guard(() => run(text), '发送失败')
-  // 手机发来的任务正在执行：消息没发出去，文字放回输入框
-  const returned = takeReturnedText()
-  if (returned !== '') {
-    chatPane.value?.fill(returned)
-    showToast('正在处理手机发来的任务，结束后再发送')
+  const target = history.selected.value?.id
+  if (target) {
+    const resumed = await guard(() => resumeChat(target), '继续对话失败')
+    if (!resumed || history.selected.value?.id !== target) return
+    history.close()
+    focusSoon()
   }
+  await guard(() => run(text), '发送失败')
 }
 
 // 设置面板里桥接的开关或绑定状态变了：重新读取会话是否被占用
@@ -305,6 +311,7 @@ async function openGrowthSource(id) {
 }
 
 async function openHistory(conversation) {
+  if (newChatBusy.value) return
   if (running.value) {
     showToast('任务运行期间不能查看历史对话')
     return
@@ -313,15 +320,8 @@ async function openHistory(conversation) {
   await history.open(conversation)
 }
 
-async function resumeFromHistory() {
-  const source = history.selected.value
-  if (!source) return
-  const resumed = await guard(() => resumeChat(source.id), '继续对话失败')
-  if (resumed) history.close()
-}
-
 function openLive() {
-  history.close()
+  if (!newChatBusy.value) history.close()
 }
 
 async function handleWorkspace(path) {
@@ -418,7 +418,6 @@ async function handleRemove(conversation) {
       @open-side="sideClosed = false"
       @toggle-trace="traceOpen = !traceOpen"
       @fork="forkFromHistory"
-      @resume="resumeFromHistory"
       @update:mode="handleMode"
       @update:effort="value => effort = value"
       @select-workspace="handleWorkspace"

@@ -28,6 +28,7 @@ const TOOL_LABELS = {
   web_search: '网页搜索',
   web_fetch: '读取网页',
   read_skill: '读取技能',
+  query_growth: '查询成长档案',
   ask_user: '询问用户',
   remember: '写入记忆',
   forget_memory: '删除记忆',

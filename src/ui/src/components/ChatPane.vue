@@ -32,7 +32,7 @@ const props = defineProps({
   leadModel: { type: String, default: '' }
 })
 const emit = defineEmits([
-  'growth', 'citation', 'send', 'stop', 'send-now', 'retry', 'edit', 'decide', 'answer', 'open-side', 'toggle-trace', 'fork', 'resume',
+  'growth', 'citation', 'send', 'stop', 'send-now', 'retry', 'edit', 'decide', 'answer', 'open-side', 'toggle-trace', 'fork',
   'update:mode', 'update:effort', 'select-workspace', 'history-more', 'history-retry', 'open-relay'
 ])
 
@@ -167,6 +167,7 @@ defineExpose({
       <button v-if="view === 'home'" class="ghost home-checkin" :disabled="composer.busy" @click="emit('growth', 'checkin')">
         <GrowthIcon name="review" />本周打卡
       </button>
+      <button v-if="view === 'history'" class="ghost" :disabled="composer.busy" title="基于此对话开启新对话" @click="emit('fork')">引用到新对话</button>
       <button v-if="view === 'chat' || traceAvailable" class="ghost" :class="{ on: traceOpen }" @click="emit('toggle-trace')">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h6"/></svg>
         {{ view === 'chat' ? '执行轨迹' : '团队回看' }}
@@ -222,7 +223,7 @@ defineExpose({
       </div>
     </div>
 
-    <div v-if="view !== 'history'" class="dock">
+    <div class="dock">
       <div v-if="view === 'home'" class="home-intro">
         <div>
           <p class="home-date">{{ intro.date }}</p>
@@ -238,6 +239,7 @@ defineExpose({
         <button class="link" @click="emit('open-relay')">查看进度</button>
       </div>
       <Composer
+        :key="composer.historyId ?? 'live'"
         ref="composerRef"
         v-bind="composer"
         :group="team"
@@ -262,10 +264,5 @@ defineExpose({
       </div>
     </div>
 
-    <div v-else class="ro">
-      历史对话
-      <button class="btn" @click="emit('resume')">继续这条对话</button>
-      <button class="btn" @click="emit('fork')">基于此对话开启新对话</button>
-    </div>
   </section>
 </template>

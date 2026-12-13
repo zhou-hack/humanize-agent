@@ -9,7 +9,7 @@ import { parseRefs } from '../convRefs'
 import { argSummary, toolLabel } from '../toolSummary'
 import { formatMessageTime } from '../time'
 
-const STATUS = { running: '执行中', ok: '成功', err: '失败', wait: '等待' }
+const STATUS = { running: '执行中', ok: '成功', err: '失败', wait: '等待', saved: '已记录' }
 import { renderMarkdown } from '../markdown'
 
 const props = defineProps({ msg: { type: Object, required: true }, canRetry: Boolean, canEdit: Boolean })
@@ -143,8 +143,10 @@ function copyText(text) {
       </summary>
       <div class="call-body">
         <template v-for="(item, i) in calls" :key="item.id">
-          <div class="lbl">{{ count > 1 ? `第 ${i + 1} 次 · 输入` : '输入' }}</div>
-          <pre>{{ JSON.stringify(item.step.args, null, 2) }}</pre>
+          <template v-if="item.step.args != null">
+            <div class="lbl">{{ count > 1 ? `第 ${i + 1} 次 · 输入` : '输入' }}</div>
+            <pre>{{ JSON.stringify(item.step.args, null, 2) }}</pre>
+          </template>
           <template v-if="item.step.output">
             <div class="lbl">输出</div>
             <pre>{{ item.step.output }}</pre>

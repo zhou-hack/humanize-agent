@@ -13,6 +13,7 @@ import { effortLabel } from '../effort'
 import { pickDirectory } from '../api'
 
 const props = defineProps({
+  historyId: String,
   running: Boolean,
   busy: Boolean,
   mode: { type: String, default: 'workspace' },
@@ -52,6 +53,7 @@ const toChannel = computed(() => props.running && props.members.length > 0 && !r
   && (props.group || draft.value.trim().startsWith('@')))
 const placeholder = computed(() => {
   if (props.phoneBusy) return '正在处理手机发来的任务，结束后才能在这里发消息…'
+  if (props.historyId) return '继续这条对话…'
   if (props.group) {
     return props.running && props.members.length
       ? '在群里说点什么…  @成员名 单独发给他，不 @ 发给所有人'
@@ -84,6 +86,8 @@ function close(name) {
 function submit() {
   if (!canSend.value) return
   emit('send', composeRefText(refs.value, draft.value))
+  // 切换成功会挂载实时输入框，失败则保留历史页的文字和引用。
+  if (props.historyId) return
   draft.value = ''
   refs.value = []
   mention.value = null
@@ -232,6 +236,7 @@ defineExpose({
     <textarea
       ref="input"
       v-model="draft"
+      :readonly="Boolean(historyId && busy)"
       class="box-input" aria-label="对话内容"
       :placeholder="placeholder"
       rows="2"

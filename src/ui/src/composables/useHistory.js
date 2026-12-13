@@ -43,6 +43,7 @@ export function useHistory() {
   const team = ref([])
   let listRequest = 0
   let messageRequest = 0
+  const calls = new Map()
 
   async function load({ append = false } = {}) {
     if (loading.value) return
@@ -71,6 +72,7 @@ export function useHistory() {
   }
 
   async function open(conversation) {
+    messagesLoading.value = false
     selected.value = conversation
     messages.value = []
     messagesOffset.value = 0
@@ -100,6 +102,7 @@ export function useHistory() {
   }
 
   function close() {
+    calls.clear()
     messageRequest += 1
     selected.value = null
     messages.value = []
@@ -117,7 +120,8 @@ export function useHistory() {
     try {
       const data = await getHistoryMessages(conversation.id, offset)
       if (id !== messageRequest || selected.value?.id !== conversation.id) return
-      const page = toViewMessages(conversation.id, offset, data.messages)
+      if (!append) calls.clear()
+      const page = toViewMessages(conversation.id, offset, data.messages, calls)
       messages.value = append ? [...messages.value, ...page] : page
       messagesOffset.value = offset + data.messages.length
       messagesHasMore.value = data.has_more
@@ -155,16 +159,32 @@ export function useHistory() {
   }
 }
 
-export function toViewMessages(conversationId, offset, messages) {
-  return messages.map((message, index) => ({
-    id: `${conversationId}-${offset + index}`,
-    kind: message.role === 'user' ? 'user' : message.role === 'assistant' ? 'agent' : 'chip',
-    text: message.role === 'tool' ? truncate(message.text, 80) : message.text,
-    at: message.created_at
-  }))
+export function formatOutput(value) {
+  return typeof value === 'string' ? value : JSON.stringify(value, null, 2)
 }
 
-function truncate(text, max) {
-  const value = String(text ?? '').replace(/\s+/g, ' ').trim()
-  return value.length > max ? value.slice(0, max) + '…' : value
+export function toViewMessages(conversationId, offset, messages, calls = new Map()) {
+  const out = []
+  messages.forEach((message, index) => {
+    const id = `${conversationId}-${offset + index}`
+    const at = message.created_at
+    if (message.role !== 'tool') {
+      calls.clear()
+      for (const call of message.calls ?? []) calls.set(call.id, call)
+      if (message.role === 'assistant' && !message.text?.trim()) return
+      out.push({ id, at, kind: message.role === 'user' ? 'user' : 'agent', text: message.text })
+      return
+    }
+    // 调用和结果可能分属两页。旧版记录仅有摘要时不推断执行是否成功。
+    const tool = message.tool
+    const call = calls.get(tool?.id)
+    calls.delete(tool?.id)
+    const name = tool?.name || call?.name || message.text?.match(/^\[工具 ([^\]]+)\]/)?.[1] || '工具调用'
+    const result = tool?.result
+    const status = result?.ok === true ? 'ok' : result?.ok === false ? 'err' : 'saved'
+    const output = status === 'saved' ? message.text : formatOutput(result.ok ? result.data : result.error)
+    out.push({ id, at, kind: 'chip', tool: name, text: '调用 ' + name,
+      step: { id: tool?.id ?? id, name, args: call?.input, status, output } })
+  })
+  return out
 }

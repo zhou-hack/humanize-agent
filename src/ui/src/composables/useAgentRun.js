@@ -2,7 +2,7 @@ import { computed, ref, watch } from 'vue'
 import { attachAgentRun, getHistoryMessages, getJson, getState, postJson, streamAgentRun } from '../api'
 import { parseRefs } from '../convRefs'
 import { replayAgents, replayChannel, reviewText } from '../teamReplay'
-import { toViewMessages } from './useHistory'
+import { formatOutput, toViewMessages } from './useHistory'
 
 let seq = 0
 const uid = () => 'm' + (++seq)
@@ -360,7 +360,7 @@ export function useAgentRun() {
     let base = []
     if (id && run.base_messages > 0) {
       try {
-        base = (await fetchConversation(id)).slice(0, run.base_messages)
+        base = await fetchConversation(id, run.base_messages)
       } catch {
         // 还原失败时只显示这一轮任务
       }
@@ -499,6 +499,7 @@ export function useAgentRun() {
         // 推理强度取发出时的档位，排队中的消息不记住入队时的选择
         await streamAgentRun(text, {
           ...handlers,
+          conversationId: conversationId.value,
           effort: effort.value === 'ultra' ? 'max' : effort.value,
           rewind: rewindIndex
         })
@@ -509,6 +510,11 @@ export function useAgentRun() {
         running.value = false
         status.value = '待命'
         if (conversationId.value) await restoreConversation(conversationId.value).catch(() => {})
+      } else if (!started && error.status === 412) {
+        msgs.value.pop()
+        status.value = '未发送'
+        returnedText = text
+        result = 'error'
       } else if (!started && error.status === 409 && phoneBusyMessage(error.message)) {
         // 手机发来的任务正在执行：请求没被受理。撤回刚加的用户消息，把文字交还给输入框，不重试
         msgs.value.pop()
@@ -617,11 +623,19 @@ export function useAgentRun() {
 
   /** 继续一条历史对话：它成为当前对话，之后的消息都追加在它后面。 */
   async function resumeChat(id) {
-    if (running.value) return false
-    const state = await postJson(`/api/chat/open/${encodeURIComponent(id)}`)
-    resetLocal()
-    applyState(state)
-    return true
+    if (running.value || newChatBusy.value || phoneRunning.value) return false
+    newChatBusy.value = true
+    try {
+      const restored = await fetchConversation(id)
+      const state = await postJson(`/api/chat/open/${encodeURIComponent(id)}`)
+      if (state.conversation_id !== id) throw new Error('会话已切换，请重试')
+      resetLocal()
+      applyState(state)
+      msgs.value = restored
+      return true
+    } finally {
+      newChatBusy.value = false
+    }
   }
 
   async function newChatIn(path) {
@@ -644,18 +658,23 @@ export function useAgentRun() {
 
   async function refreshConversationId() {
     try {
-      conversationId.value = (await getState()).conversation_id ?? null
+      const previous = conversationId.value
+      const state = await getState()
+      if (!newChatBusy.value && conversationId.value === previous && !previous) {
+        conversationId.value = state.conversation_id ?? null
+      }
     } catch {
       // 取不到时保留旧值
     }
   }
 
   // 刷新后把服务端保存的当前对话消息还原到界面，可继续对话
-  async function fetchConversation(id) {
+  async function fetchConversation(id, limit = Infinity) {
     const restored = []
-    for (let offset = 0; ;) {
+    const calls = new Map()
+    for (let offset = 0; offset < limit;) {
       const data = await getHistoryMessages(id, offset)
-      restored.push(...toViewMessages(id, offset, data.messages))
+      restored.push(...toViewMessages(id, offset, data.messages.slice(0, limit - offset), calls))
       offset += data.messages.length
       if (!data.has_more || data.messages.length === 0) break
     }
@@ -721,7 +740,7 @@ export function useAgentRun() {
     thinkingEl = null
   }
 
-  /** 取走上一次被退回的文字（发送时手机任务正在执行）；取出后清空。 */
+  /** 取回因会话切换或手机任务占用而未发送的文字。 */
   function takeReturnedText() {
     const text = returnedText
     returnedText = ''
@@ -749,11 +768,6 @@ export function useAgentRun() {
 /** 后端在手机任务执行期间返回 409；是这种原因时返回 true。 */
 function phoneBusyMessage(message) {
   return typeof message === 'string' && message.includes('手机发来的任务')
-}
-
-function formatOutput(value) {
-  if (typeof value === 'string') return value
-  return JSON.stringify(value, null, 2)
 }
 
 const INTERVENE_MODE = {
