@@ -1,6 +1,6 @@
 import type { Conversation, MemoryStore, MessageRole } from './store.js'
 
-export const DEFAULT_IDLE_SUMMARY_MS = 60 * 60 * 1000
+export const DEFAULT_IDLE_SUMMARY_MS = 15 * 60 * 1000
 
 export interface SummaryMessage {
   role: MessageRole

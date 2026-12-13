@@ -249,9 +249,9 @@ async function startNew(path) {
     focusSoon()
     return
   }
-  const ok = await guard(() => newChatIn(path), '新建对话失败，当前对话未归档')
+  const ok = await guard(() => newChatIn(path), '新建对话失败')
   if (ok) {
-    showToast('记忆已保存，当前对话已归档')
+    showToast('已新建对话，原对话已保留')
     await history.load()
     focusSoon()
   }
