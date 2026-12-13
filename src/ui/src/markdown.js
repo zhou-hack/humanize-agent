@@ -44,9 +44,25 @@ export function renderMarkdown(text) {
     ]),
     allowedClasses: { section: ['event-cards'], span: ['event-status'] },
     allowedAttributes: {
-      a: ['href', 'name'],
+      a: ['href', 'name', 'target', 'rel'],
       img: ['src', 'alt', 'title'],
       code: ['class']
+    },
+    transformTags: {
+      a(tagName, { href, name }) {
+        const attribs = {}
+        if (name) attribs.name = name
+        const url = href?.trim()
+        if (url) {
+          attribs.href = url
+          const scheme = url.match(/^[a-z][\w+.-]*:/i)?.[0].toLowerCase()
+          if (!url.startsWith('#') && (!scheme || scheme === 'http:' || scheme === 'https:')) {
+            attribs.target = '_blank'
+            attribs.rel = 'noopener noreferrer'
+          }
+        }
+        return { tagName, attribs }
+      }
     },
     allowedSchemes: ['http', 'https', 'mailto'],
     allowedSchemesByTag: { img: ['http', 'https'] },

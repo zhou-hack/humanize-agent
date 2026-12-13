@@ -16,6 +16,7 @@ humanize-agent 是一个专注长期记忆的 Agent。核心目标不是堆砌�
 - LLM SDK：`@anthropic-ai/sdk`、`openai`（均为官方 SDK）
 - 参数校验：Ajv
 - Web UI：Vue 3、Vite、原生 SSE；Markdown 使用 `marked + sanitize-html`
+- 对话与历史消息共用 Markdown 渲染器，网页链接默认在新标签页打开，页内锚点和邮件链接保留原有行为。
 - 赛事卡片：成长助手默认提示词引导模型按赛事分行，区分校内和主办方截止时间。表格中有赛事、比赛或竞赛名称列，并含状态或时间列时，按行显示卡片。保留原文链接和其他字段，不改写消息或实时刷新报名状态。
 - 测试：Vitest
 
