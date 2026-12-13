@@ -13,11 +13,7 @@ const STATUS = { running: '执行中', ok: '成功', err: '失败', wait: '等�
 import { renderMarkdown } from '../markdown'
 
 const props = defineProps({ msg: { type: Object, required: true }, canRetry: Boolean, canEdit: Boolean })
-const citations = computed(() => {
-  if (props.msg.kind !== 'agent' || props.msg.streaming) return []
-  return [...new Set(props.msg.text.match(/\[成长#[1-9]\d*\/[1-9]\d*\]/g) ?? [])]
-})
-const emit = defineEmits(['citation', 'decide', 'answer', 'retry', 'edit'])
+const emit = defineEmits(['decide', 'answer', 'retry', 'edit'])
 
 // 点击自己发出的消息可以改写并重新生成
 const editing = ref(false)
@@ -116,11 +112,6 @@ function copyText(text) {
         <span v-if="timeText" class="tm">{{ timeText }}</span>
       </div>
       <div class="markdown" v-html="agentHtml"></div>
-      <div v-if="citations.length" class="growth-row-actions">
-        <button v-for="item in citations" :key="item" class="link" @click="emit('citation', item)">
-          查看依据 {{ item }}
-        </button>
-      </div>
       <div v-if="!msg.streaming" class="msg-tools">
         <button class="tool-btn" title="复制" aria-label="复制" @click="copyText(msg.text)">
           <svg v-if="!copied" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>

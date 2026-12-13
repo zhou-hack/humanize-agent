@@ -27,11 +27,9 @@ const { text: toastText, show: showToast } = useToast()
 const sideClosed = ref(window.matchMedia('(max-width:860px)').matches)
 const traceOpen = ref(false)
 const growthOpen = ref(false)
-const citation = ref('')
 const growthSection = ref('records')
-function openGrowth(marker = '', section = 'records') {
+function openGrowth(section = 'records') {
   growthSection.value = section
-  citation.value = marker
   growthOpen.value = true
 }
 const searchOpen = ref(false)
@@ -416,8 +414,7 @@ async function handleRemove(conversation) {
       @edit="handleEdit"
       @decide="decide"
       @answer="answerQuestion"
-      @growth="openGrowth('', $event)"
-      @citation="openGrowth"
+      @growth="openGrowth"
       @open-side="sideClosed = false"
       @toggle-trace="traceOpen = !traceOpen"
       @fork="forkFromHistory"
@@ -442,7 +439,7 @@ async function handleRemove(conversation) {
       <TraceDrawer v-else :steps="steps" :agents="agents" :channel="channel" :lead-model="model" :status="status" :tokens="tokens" @close="traceOpen = false" />
     </aside>
 
-    <GrowthDialog v-if="growthOpen" :citation="citation" :section="growthSection" @close="growthOpen = false" @source="openGrowthSource" @draft="draftGrowth" />
+    <GrowthDialog v-if="growthOpen" :section="growthSection" @close="growthOpen = false" @source="openGrowthSource" @draft="draftGrowth" />
     <SearchModal
       :open="searchOpen"
       :conversations="history.conversations.value"

@@ -9,8 +9,7 @@ import comparison from '../growthAnswers.json'
 import { sample, terms } from '../growthSample'
 
 const emit = defineEmits(['close', 'source', 'draft'])
-const props = defineProps({ section: String, citation: { type: String, default: '' } })
-const marker = ref(props.citation)
+const props = defineProps({ section: String })
 const dialog = ref(null)
 const editing = ref(null)
 function finishEdit() {
@@ -23,7 +22,6 @@ const demo = computed(() => page.value === 'demo')
 function switchPage(key) {
   if (editing.value !== null) return
   page.value = key
-  marker.value = ''
   dialog.value.querySelector('.growth-scroll').scrollTop = 0
 }
 const term = ref(7)
@@ -32,7 +30,7 @@ const error = ref('')
 const loading = ref(false)
 const pending = ref(0)
 const failed = ref(0)
-const empty = computed(() => !marker.value && !records.value.length && !pending.value && !error.value && !loading.value)
+const empty = computed(() => !records.value.length && !pending.value && !error.value && !loading.value)
 let timer
 let closed = false
 
@@ -74,7 +72,6 @@ const periods = computed(() => periodsFor(records.value, mode.value))
 const period = computed(() => periods.value.find(p => p.from === start.value) ?? periods.value[0])
 const events = computed(() => {
   if (demo.value) return sample.slice(0, term.value + 1).reverse()
-  if (marker.value) return records.value.filter(row => row.citation === marker.value)
   const { from, to } = period.value
   return records.value.filter(row => (!from || (row.date >= from && row.date <= to))
     && (!filter.value || row.kind === filter.value))
@@ -83,7 +80,7 @@ const profile = computed(() => summarize(events.value))
 const skills = computed(() => profile.value.skills)
 const goals = computed(() => profile.value.goals)
 const title = computed(() => demo.value ? '虚拟示例 · 截至' + terms[term.value]
-  : marker.value ? '成长依据' : period.value.label + (filter.value ? ' · ' + kinds[filter.value] : ''))
+  : period.value.label + (filter.value ? ' · ' + kinds[filter.value] : ''))
 function download() {
   const file = new Blob([reportText(title.value, events.value)], { type: 'text/plain;charset=utf-8' })
   const link = document.createElement('a')
@@ -117,11 +114,11 @@ function polygon(ratio) {
       <button class="ib" aria-label="关闭成长档案" @click="dialog.close()">✕</button>
     </header>
     <nav class="growth-pages" aria-label="档案视图">
-      <button v-for="(label, key) in pages" :key="key" :aria-pressed="page === key && !marker"
+      <button v-for="(label, key) in pages" :key="key" :aria-pressed="page === key"
         :disabled="editing !== null" @click="switchPage(key)">{{ label }}</button>
     </nav>
     <div class="growth-scroll">
-      <GrowthActions :section="page" :show-tools="!marker && editing === null && records.length > 0" @draft="emit('draft', $event)" />
+      <GrowthActions :section="page" :show-tools="editing === null && records.length > 0" @draft="emit('draft', $event)" />
       <GrowthSetup v-if="empty"
         v-show="page === 'records'" @saved="refresh" @skip="emit('close')" />
       <template v-if="demo || page === 'records'">
@@ -144,12 +141,11 @@ function polygon(ratio) {
           <small>模型预生成，经校订 · {{ comparison.model }}</small>
         </section>
         <template v-else>
-          <p v-if="marker">引用依据 {{ marker }}</p>
           <p role="alert" v-if="error">{{ error }}</p>
           <p role="status" v-if="pending">还有 {{ pending }} 条消息正在整理，完成后自动刷新。</p>
           <p v-if="failed">{{ failed }} 条消息抽取失败，档案可能不完整。</p>
         </template>
-        <fieldset v-if="!demo && !marker && records.length" class="growth-filter" :disabled="editing !== null">
+        <fieldset v-if="!demo && records.length" class="growth-filter" :disabled="editing !== null">
           <select aria-label="汇总周期" v-model="mode" @change="start = ''">
             <option value="all">全部时间</option><option value="week">按周</option>
             <option value="term">按学期</option><option value="year">按年</option>
@@ -165,7 +161,7 @@ function polygon(ratio) {
         <div v-if="events.length" class="growth-summary">
           <span>{{ profile.summary }}</span>
           <div class="growth-row-actions" v-if="editing === null">
-            <button v-if="!demo && !marker" class="link" @click="review">用 AI 复盘</button>
+            <button v-if="!demo" class="link" @click="review">用 AI 复盘</button>
             <button class="link" @click="download">导出文本</button>
           </div>
         </div>
@@ -208,7 +204,6 @@ function polygon(ratio) {
             </article>
           </section>
         </div>
-        <div v-else-if="marker && !loading && !error" class="none">未找到这条依据，记录可能已移除或编号有误。</div>
         <div v-else-if="records.length" class="none">所选范围没有记录，请更换时段或类型。</div>
       </template>
     </div>
