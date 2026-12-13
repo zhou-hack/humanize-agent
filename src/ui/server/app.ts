@@ -39,6 +39,7 @@ type UiSession = Pick<CliSession, 'run' | 'snapshot' | 'cd' | 'setPermission' | 
   & Partial<Pick<CliSession, 'resetContext' | 'setTeamMode' | 'postTeamMessage' | 'teamChannel' | 'teamHistory'>>
 
 export interface UiRuntimeOptions {
+  disableTeam?: boolean
   memory: Pick<
     MemoryService,
     'startNewConversation' | 'store' | 'currentConversationId' | 'openConversation' | 'switchConversation'
@@ -207,6 +208,9 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
   const server = createServer(async (request, response) => {
     try {
       const url = new URL(request.url ?? '/', 'http://127.0.0.1')
+      if (options.disableTeam && /^\/api\/(?:team-mode|team\/(?:channel|messages)|settings\/team|history\/[^/]+\/team)$/.test(url.pathname)) {
+        throw new HttpError(404, '多 Agent 模式已暂停')
+      }
       if (url.pathname === '/api/state' && request.method === 'GET') {
         sendJson(response, 200, await state())
         return

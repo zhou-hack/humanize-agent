@@ -33,6 +33,7 @@ async function main(): Promise<void> {
     if (!profiles.leadView().configured) {
       process.stdout.write('尚未配置模型：请在网页左下角设置中填写，或在 .env 中配置。\n')
     }
+    /* 暂停多 Agent 模式，恢复时一并恢复下方 team 参数。
     const team: TeamProvider = {
       client: (model) => profiles.workerClient(model),
       contextTokens: (model) => profiles.workerContextTokens(model),
@@ -43,6 +44,7 @@ async function main(): Promise<void> {
       leadModel: () => profiles.leadView().model,
       leadClient: () => profiles.buildLeadClient() ?? llm
     }
+    */
     const searchConfig = new SearchConfig()
     await searchConfig.initialize(process.env, (message) => printError('警告', new Error(message)))
     const relaySettings = new RelaySettings()
@@ -60,6 +62,7 @@ async function main(): Promise<void> {
       workspaceDirectory: () => workspaceDirectory()
     })
     runtime = await createUiRuntime({
+      disableTeam: true,
       memory: memoryService,
       llmProfiles: profiles,
       onLeadSaved: () => { llm.set(profiles.buildLeadClient()) },
@@ -76,7 +79,7 @@ async function main(): Promise<void> {
         llm,
         requestApproval,
         askUser,
-        team,
+        // team,
         contextTokens: () => profiles.contextTokens(),
         getTavilyKey: () => searchConfig.getTavilyKey(),
         getSearchProxy: () => searchConfig.getProxy(),

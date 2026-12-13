@@ -197,7 +197,7 @@ watch(running, (value, previous) => {
   // 任务结束后取回完整的频道消息（含私聊），刷新后也能回看
   if (previous && !value) {
     void history.load()
-    void loadChannel()
+    // void loadChannel()
   }
 })
 watch(hasLive, (value) => {

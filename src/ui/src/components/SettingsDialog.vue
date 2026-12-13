@@ -131,7 +131,7 @@ watch(() => props.open, async (open) => {
   try {
     searchInfo.value = await getSearchSettings().catch(() => null)
     searchProxy.value = searchInfo.value?.proxy ?? ''
-    team.value = await getTeamSettings().catch(() => null)
+    // team.value = await getTeamSettings().catch(() => null)
     info.value = await getLlmSettings()
     Object.assign(form, {
       provider: info.value.provider,
@@ -433,7 +433,7 @@ const testDraft = () => testProfile({
             </div>
           </div>
 
-          <div class="field">
+          <div v-if="team" class="field">
             <span class="field-l">成员模型</span>
             <div v-if="leadProfile" class="prow">
               <div class="opt-main">

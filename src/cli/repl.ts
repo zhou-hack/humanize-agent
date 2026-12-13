@@ -7,9 +7,8 @@ const HELP = `命令：
 /help 查看帮助
 /cd <路径> 切换工作区（目录必须已存在），无参显示当前工作区
 /permission [workspace|approval] 无参切换，带参设置权限；open 暂未开放
-/team [on|off] 进入或退出多 Agent 模式；无参切换
 /exit 退出
-运行中按 Ctrl+C 取消当前请求；多 Agent 模式下运行中输入 @成员名 内容 会直接发到频道。
+运行中按 Ctrl+C 取消当前请求。
 `
 
 export type ReplSession = Pick<CliSession, 'run' | 'snapshot' | 'cd' | 'setPermission' | 'close'>
@@ -112,6 +111,7 @@ export async function runRepl(options: ReplOptions): Promise<void> {
 
   let session: ReplSession | undefined
 
+  /* 暂停频道转发
   // 多 Agent 模式下、任务运行中：以 @ 开头的输入直接发到频道，不等任务结束。
   // 不以 @ 开头的输入照旧：等任务结束后作为下一条消息发给主管。
   const tryPostToChannel = (raw: string): boolean => {
@@ -131,6 +131,8 @@ export async function runRepl(options: ReplOptions): Promise<void> {
       if (next === null || !tryPostToChannel(next.trim())) return next
     }
   }
+  */
+  const nextLine = (signal?: AbortSignal) => queue.next(signal)
 
   const requestApproval: CommandApprovalHandler = async ({ command, cwd, risk }) => {
     output.write(`审批请求\n命令: ${command}\n目录: ${cwd}\n`)
@@ -206,6 +208,8 @@ export async function runRepl(options: ReplOptions): Promise<void> {
       }
 
       if (text === '/team' || text.startsWith('/team ')) {
+        output.write('多 Agent 模式已暂停\n')
+        /*
         try {
           const arg = text.slice('/team'.length).trim()
           if (!session.setTeamMode) throw new Error('当前会话不支持多 Agent 模式')
@@ -214,6 +218,7 @@ export async function runRepl(options: ReplOptions): Promise<void> {
         } catch (error) {
           writeError(errorOutput, error)
         }
+        */
         if (!closed) readline.prompt()
         continue
       }

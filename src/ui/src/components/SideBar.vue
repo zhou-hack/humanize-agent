@@ -108,6 +108,7 @@ function cancelRename() {
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       搜索<span class="kbd">Ctrl K</span>
     </button>
+    <!-- 暂停多 Agent 模式
     <button
       class="nav"
       :class="{ on: teamMode }"
@@ -118,6 +119,7 @@ function cancelRename() {
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5V12M12 12l-5.2 4.6M12 12l5.2 4.6"/></svg>
       多 Agent 模式<span class="kbd">{{ teamMode ? '已开启' : '已关闭' }}</span>
     </button>
+    -->
 
     <div class="side-scroll">
       <div class="sec">工作区</div>

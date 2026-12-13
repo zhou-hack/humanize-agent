@@ -668,7 +668,7 @@ export function useAgentRun() {
 
   async function restoreConversation(id) {
     msgs.value = await fetchConversation(id)
-    await restoreTeam(id)
+    // await restoreTeam(id)
   }
 
   // 刷新后把这个对话里以往的团队运行（成员、频道消息）还原出来，群聊界面才连得上

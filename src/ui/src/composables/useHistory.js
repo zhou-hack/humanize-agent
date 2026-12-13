@@ -77,7 +77,7 @@ export function useHistory() {
     messagesHasMore.value = false
     messagesError.value = ''
     team.value = []
-    void loadTeam(conversation.id)
+    // void loadTeam(conversation.id)
     await loadMessages(false)
   }
 

@@ -37,6 +37,7 @@ async function main(): Promise<void> {
     const memoryService = memory
     const commandJudge = createLlmCommandJudge({ llm })
     // CLI 没有模型档案：成员直接填模型名，沿用主管的协议与 Key
+    /* 暂停多 Agent 模式，恢复时一并恢复下方 team 参数。
     const team: TeamProvider = {
       client: (model) => withModel(llm, model),
       contextTokens: () => undefined,
@@ -49,13 +50,14 @@ async function main(): Promise<void> {
         : process.env.ANTHROPIC_MODEL ?? '',
       leadClient: () => llm
     }
+    */
     await runRepl({
       createSession: (requestApproval, askUser) => createCliSession({
         memory: memoryService,
         llm,
         requestApproval,
         askUser,
-        team,
+        // team,
         commandJudge,
         system: renderPrompt('init/default-system', { platform: process.platform }),
         onBuiltinWarning: (message) => {
