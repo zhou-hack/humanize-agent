@@ -208,11 +208,15 @@ export class MemoryStore {
     return Number(result.changes) > 0
   }
 
-  /** 仅允许删已归档会话；消息和全文索引随外键与触发器一并清理。 */
-  deleteClosedConversation(id: string): boolean {
-    const result = this.db.prepare(
-      "DELETE FROM conversations WHERE id = ? AND status = 'closed'"
-    ).run(id)
+  /** 空会话不会触发归档，在删除语句内检查，避免误删刚收到消息的会话。 */
+  deleteHistoryConversation(id: string): boolean {
+    const result = this.db.prepare(`
+      DELETE FROM conversations
+      WHERE id = ? AND source IS NOT 'growth'
+        AND (status = 'closed' OR NOT EXISTS (
+          SELECT 1 FROM messages WHERE conversation_id = conversations.id
+        ))
+    `).run(id)
     return Number(result.changes) > 0
   }
 

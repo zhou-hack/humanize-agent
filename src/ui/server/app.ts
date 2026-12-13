@@ -319,8 +319,13 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
           if (!options.memory.store.renameClosedConversation(id, title)) {
             throw new HttpError(404, '历史会话不存在')
           }
-        } else if (!options.memory.store.deleteClosedConversation(id)) {
-          throw new HttpError(404, '历史会话不存在')
+        } else {
+          if (id === options.memory.currentConversationId) throw new HttpError(409, '请先切换到其他对话再删除')
+          if (!options.memory.store.deleteHistoryConversation(id)) {
+            const conversation = options.memory.store.findConversation(id)
+            if (!conversation || conversation.source === 'growth') throw new HttpError(404, '历史会话不存在')
+            throw new HttpError(409, '这条对话已有消息且尚未归档，暂时不能删除')
+          }
         }
         sendJson(response, 200, { ok: true })
         return
