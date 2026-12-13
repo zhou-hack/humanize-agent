@@ -68,17 +68,17 @@ export function checkDate(date: string): string {
   return date
 }
 
-export async function extract(llm: LlmClient, text: string, createdAt: number): Promise<GrowthEvent[]> {
+export async function extract(llm: LlmClient, text: string, createdAt: number, material = false): Promise<GrowthEvent[]> {
   try {
     assertSafeMemoryText(text)
   } catch (error) {
-    if (error instanceof ToolError && error.code === 'sensitive') return []
+    if (!material && error instanceof ToolError && error.code === 'sensitive') return []
     throw error
   }
   const local = new Date(createdAt)
   const today = new Date(createdAt - local.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
   const response = await llm.complete({
-    system: renderPrompt('task/growth'),
+    system: renderPrompt('task/growth') + (material ? '\n' + renderPrompt('task/growth-material') : ''),
     messages: [{ role: 'user', content: JSON.stringify({ today, text }) }],
     signal: AbortSignal.timeout(30000)
   })

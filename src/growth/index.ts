@@ -13,6 +13,10 @@ export class GrowthService {
     if (this.store.next()) this.resume()
   }
 
+  async preview(text: string) {
+    return extract(this.llm, text, Date.now(), true)
+  }
+
   enqueue(messageId: number): void {
     try {
       this.store.enqueue(messageId)

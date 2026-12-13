@@ -206,6 +206,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
     }
   }
 
+  let previewingGrowth = false
   const server = createServer(async (request, response) => {
     try {
       const url = new URL(request.url ?? '/', 'http://127.0.0.1')
@@ -221,6 +222,27 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
         if (!growth) throw new HttpError(503, '成长账本未启用')
         const offset = integerParam(url, 'offset', 0, 0, Number.MAX_SAFE_INTEGER)
         sendJson(response, 200, growth.store.query({ offset }))
+        return
+      }
+      if (url.pathname === '/api/growth/preview' && request.method === 'POST') {
+        const growth = options.memory.growth
+        if (!growth) throw new HttpError(503, '成长账本未启用')
+        const { text } = await readJson(request)
+        if (typeof text !== 'string' || !text.trim() || text.length > 12000) {
+          throw new HttpError(400, '材料须包含 1 至 12000 个字符')
+        }
+        if (previewingGrowth || active || runStarting || bridgeRun || bridgeStarting || archiving) {
+          throw new HttpError(409, '正在处理其他任务，请稍后重试')
+        }
+        previewingGrowth = true
+        try {
+          sendJson(response, 200, { events: await growth.preview(text.trim()) })
+        } catch (error) {
+          if (error instanceof ToolError && error.code === 'sensitive') throw new HttpError(400, '请先移除材料中的敏感信息')
+          throw new HttpError(502, '材料整理失败，请检查模型设置或缩短材料后重试')
+        } finally {
+          previewingGrowth = false
+        }
         return
       }
       const growthMatch = /^\/api\/growth\/([1-9]\d*)$/.exec(url.pathname)
