@@ -613,3 +613,9 @@ pre{margin:0}
 .growth-form form{gap:12px;margin-top:12px}
 .growth-form textarea,.growth-form input,.growth-form select,.growth-filter select{background:var(--card);color:var(--text);padding:8px 10px;border:1px solid var(--line2);border-radius:8px;font:inherit;min-width:0;width:100%;resize:vertical}
 .growth-form .btn{justify-self:start}
+.growth-material p{margin:8px 0}
+.growth-material .growth-warning{color:var(--err)}
+.growth-candidate{display:grid;gap:6px;min-width:0;margin:12px 0;border-top:1px solid var(--line2);padding-top:12px}
+.growth-candidate label{display:flex;align-items:center;cursor:pointer}
+.growth-candidate input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent-fill)}
+.growth-material input[type=file]{max-width:100%;font-size:13px}

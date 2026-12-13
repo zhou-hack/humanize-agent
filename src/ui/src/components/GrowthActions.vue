@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
+import GrowthMaterial from './GrowthMaterial.vue'
 
 const emit = defineEmits(['draft'])
 const progress = ref('')
@@ -35,4 +36,5 @@ function checkIn() {
       <button type="submit" class="btn pri" :disabled="!lines.length">填入对话框</button>
     </form>
   </details>
+  <GrowthMaterial @draft="emit('draft', $event)" />
 </template>
