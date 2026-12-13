@@ -45,15 +45,15 @@ export class MemorySummaryScheduler {
 
   async recover(): Promise<void> {
     for (const conversation of this.store.listPendingSummaryConversations()) {
+      if (conversation.status === 'active' && this.now() - conversation.lastMessageAt < this.idleMs) {
+        this.scheduleFromLastMessage(conversation)
+        continue
+      }
       try {
         await this.summarizeNow(conversation.id)
       } catch (error) {
         this.onError(error, conversation.id)
       }
-    }
-
-    for (const conversation of this.store.listActiveConversations()) {
-      this.scheduleFromLastMessage(conversation)
     }
   }
 
