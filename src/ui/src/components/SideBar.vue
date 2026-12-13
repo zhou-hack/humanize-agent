@@ -18,7 +18,7 @@ const props = defineProps({
   modeBusy: Boolean
 })
 const emit = defineEmits([
-  'new-chat', 'search', 'collapse', 'open', 'open-live', 'new-in',
+  'new-chat', 'growth', 'search', 'collapse', 'open', 'open-live', 'new-in',
   'rename', 'remove', 'sort', 'theme', 'more', 'retry', 'settings', 'team-mode'
 ])
 
@@ -107,6 +107,12 @@ function cancelRename() {
     <button class="nav" @click="emit('search')">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       搜索<span class="kbd">Ctrl K</span>
+    </button>
+    <button class="nav" :disabled="running || busy" @click="emit('growth')">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+        <path d="M12 21v-8C6 13 3 10 3 5c6 0 9 3 9 8Zm0 3c0-7 3-10 9-10 0 6-3 10-9 10ZM6 21h12"/>
+      </svg>
+      成长档案
     </button>
     <!-- 暂停多 Agent 模式
     <button

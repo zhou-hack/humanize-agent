@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import GrowthDialog from './components/GrowthDialog.vue'
 import SideBar from './components/SideBar.vue'
 import ChatPane from './components/ChatPane.vue'
 import TraceDrawer from './components/TraceDrawer.vue'
@@ -24,6 +25,7 @@ const { text: toastText, show: showToast } = useToast()
 
 const sideClosed = ref(window.matchMedia('(max-width:860px)').matches)
 const traceOpen = ref(false)
+const growthOpen = ref(false)
 const searchOpen = ref(false)
 const settingsOpen = ref(false)
 const firstRun = ref(false)
@@ -187,6 +189,7 @@ onBeforeUnmount(() => {
 })
 
 function onShortcut(event) {
+  if (growthOpen.value) return
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
     searchOpen.value = !searchOpen.value
@@ -266,6 +269,16 @@ async function forkFromHistory() {
   chatPane.value?.attach({ kind: 'conversation', id: source.id, title: source.title || '未命名对话' })
 }
 
+async function openGrowthSource(id) {
+  if (running.value) {
+    showToast('任务结束后可查看来源')
+    return
+  }
+  growthOpen.value = false
+  if (window.matchMedia('(max-width:860px)').matches) sideClosed.value = true
+  await guard(() => history.openById(id), '读取来源对话失败')
+}
+
 async function openHistory(conversation) {
   if (running.value) {
     showToast('任务运行期间不能查看历史对话')
@@ -335,6 +348,7 @@ async function handleRemove(conversation) {
         :mode-busy="modeBusy"
         @new-chat="startNew()"
         @new-in="startNew"
+        @growth="growthOpen = true"
         @search="searchOpen = true"
         @collapse="sideClosed = true"
         @open="openHistory"
@@ -398,6 +412,7 @@ async function handleRemove(conversation) {
       <TraceDrawer v-else :steps="steps" :agents="agents" :channel="channel" :lead-model="model" :status="status" :tokens="tokens" @close="traceOpen = false" />
     </aside>
 
+    <GrowthDialog v-if="growthOpen" @close="growthOpen = false" @source="openGrowthSource" />
     <SearchModal
       :open="searchOpen"
       :conversations="history.conversations.value"
