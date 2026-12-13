@@ -224,6 +224,22 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
         sendJson(response, 200, growth.store.query({ offset }))
         return
       }
+      if (url.pathname === '/api/growth/initialize' && request.method === 'POST') {
+        const growth = options.memory.growth
+        if (!growth) throw new HttpError(503, '成长账本未启用')
+        const body = await readJson(request)
+        if (active || runStarting || bridgeRun || bridgeStarting || archiving || previewingGrowth) {
+          throw new HttpError(409, '任务期间不能初始化档案')
+        }
+        try {
+          growth.store.initialize(body)
+        } catch (error) {
+          if (!(error instanceof ToolError)) throw error
+          throw new HttpError(error.code === 'conflict' ? 409 : 400, error.message)
+        }
+        sendJson(response, 200, { ok: true })
+        return
+      }
       if (url.pathname === '/api/growth/preview' && request.method === 'POST') {
         const growth = options.memory.growth
         if (!growth) throw new HttpError(503, '成长账本未启用')

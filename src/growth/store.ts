@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { ToolError } from '../tools/tool_calling/errors.js'
 import { checkDate, correctedEvent, type GrowthEvent } from './extract.js'
@@ -61,25 +62,66 @@ export class GrowthStore {
     this.db.prepare('UPDATE growth_jobs SET attempts = attempts + 1 WHERE message_id = ? AND done = 0').run(id)
   }
 
+  initialize(input: Record<string, unknown>): void {
+    const now = Date.now()
+    const date = new Date(now - new Date(now).getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+    const events: GrowthEvent[] = []
+    const lines: string[] = []
+    const labels = { study: '学业背景', interest: '兴趣与实践', goal: '近期目标' }
+    for (const kind of ['study', 'interest', 'goal'] as const) {
+      const value = input[kind] ?? ''
+      if (typeof value !== 'string' || value.length > (kind === 'goal' ? 120 : 240)) {
+        throw new ToolError('invalid_args', '请检查' + labels[kind] + '的内容和长度')
+      }
+      const content = value.trim()
+      if (!content) continue
+      const goal = kind === 'goal' ? { name: content, status: 'active' } : undefined
+      lines.push(labels[kind] + '：' + content)
+      events.push(correctedEvent({ date, kind, content, goal }, content))
+    }
+    if (!events.length) throw new ToolError('invalid_args', '请至少填写一项')
+
+    // 直接保存本人填写的原话，单独保留来源，不向当前对话追加消息或触发模型抽取。
+    const text = lines.join('\n')
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      if (this.db.prepare('SELECT 1 FROM growth_events LIMIT 1').get()
+        || this.db.prepare('SELECT 1 FROM growth_jobs WHERE done = 0 AND attempts < 3 LIMIT 1').get()) {
+        throw new ToolError('conflict', '已有记录或正在整理消息，请刷新档案')
+      }
+      const id = randomUUID()
+      this.db.prepare(`INSERT INTO conversations(id, title, status, created_at, last_message_at)
+        VALUES (?, '我的成长起点', 'closed', ?, ?)`).run(id, now, now)
+      const source = this.db.prepare(`INSERT INTO messages(conversation_id, role, content, text, created_at)
+        VALUES (?, 'user', ?, ?, ?)`).run(id, JSON.stringify(text), text, now)
+      this.insertEvents(Number(source.lastInsertRowid), events)
+      this.db.exec('COMMIT')
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
   save(id: number, events: GrowthEvent[]): void {
     this.db.exec('BEGIN IMMEDIATE')
     try {
       // 抽取期间可能已经撤回消息，或另一个进程先完成了同一条记录。
       const updated = this.db.prepare('UPDATE growth_jobs SET done = 1 WHERE message_id = ? AND done = 0').run(id)
-      if (updated.changes) {
-        for (const event of events) {
-          const row = this.db.prepare(`INSERT INTO growth_events(message_id, date, kind, content, evidence, confidence)
-            VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`).run(
-            id, event.date, event.kind, event.content.trim(), event.evidence, event.confidence
-          )
-          if (!row.changes) continue
-          this.saveDetails(row.lastInsertRowid, event)
-        }
-      }
+      if (updated.changes) this.insertEvents(id, events)
       this.db.exec('COMMIT')
     } catch (error) {
       this.db.exec('ROLLBACK')
       throw error
+    }
+  }
+
+  private insertEvents(id: number, events: GrowthEvent[]): void {
+    for (const event of events) {
+      const row = this.db.prepare(`INSERT INTO growth_events(message_id, date, kind, content, evidence, confidence)
+        VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`).run(
+        id, event.date, event.kind, event.content.trim(), event.evidence, event.confidence
+      )
+      if (row.changes) this.saveDetails(row.lastInsertRowid, event)
     }
   }
 
