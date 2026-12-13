@@ -4,6 +4,7 @@ import GrowthEditor from './GrowthEditor.vue'
 import GrowthActions from './GrowthActions.vue'
 import { getJson } from '../api'
 import { kinds, states, periodsFor, summarize, reportText } from '../growthReport'
+import comparison from '../growthAnswers.json'
 import { sample, terms } from '../growthSample'
 
 const emit = defineEmits(['close', 'source', 'draft'])
@@ -112,6 +113,18 @@ function polygon(ratio) {
         <span>虚拟学生 · 截至 {{ sample[term].date }}</span>
         <input v-model.number="term" type="range" min="0" max="7" step="1" aria-label="查看学期" :aria-valuetext="terms[term]" />
         <div><span>大一</span><span>大二</span><span>大三</span><span>大四</span></div>
+        <h3>{{ comparison.question }}</h3>
+        <section class="growth-compare">
+          <section>
+            <b>没有档案</b>
+            <p>{{ comparison.baseline }}</p>
+          </section>
+          <section aria-live="polite">
+            <b>截至{{ terms[term] }} · {{ term + 1 }} 条经历</b>
+            <p>{{ comparison.answers[term] }}</p>
+          </section>
+        </section>
+        <small>模型预生成，经校订 · {{ comparison.model }}</small>
       </section>
       <template v-else>
         <GrowthActions v-if="editing === null" @draft="emit('draft', $event)" />
