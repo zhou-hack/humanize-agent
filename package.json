@@ -9,6 +9,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node scripts/copy_builtin_assets.mjs",
     "typecheck": "tsc --noEmit",
+    "growth:eval": "npm run build && node scripts/evaluate_growth.mjs",
     "growth:demo": "npm run build && node scripts/growth_demo.mjs",
     "growth:check": "npm run build && node scripts/check_growth.mjs",
     "test": "vitest run",
