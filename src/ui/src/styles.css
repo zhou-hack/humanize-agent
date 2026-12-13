@@ -60,8 +60,16 @@ pre{margin:0}
 
 /* ---------- 侧栏 ---------- */
 .side-top{display:flex;align-items:center;padding:20px 16px 24px 20px}
-.side-top .enco-logo{margin-block:7px}
-:root[data-theme="dark"] .enco-logo{filter:invert(1)}
+.enco-logo{
+  --bag:#df5625;--bag-light:#ff8950;--bag-pocket:#923b21;--bag-strap:#973717;
+  --bag-face:#fff1d4;--bag-ink:#25241f;--bag-star:#f3a322;
+  display:inline-flex;align-items:center;gap:8px;color:var(--bag-ink);flex:none
+}
+.head .enco-logo{gap:6px}
+.head .enco-logo svg{width:30px;height:30px}
+.head .enco-logo img{width:48px;height:12px}
+:root[data-theme="dark"] .enco-logo{color:var(--bag-face)}
+:root[data-theme="dark"] .enco-logo img{filter:invert(1)}
 .nav.nav-new{background:var(--accent-fill);color:var(--on-accent);margin:0 14px 10px;width:calc(100% - 28px);padding:10px 14px;border-radius:11px}
 .nav.nav-new:hover:not(:disabled){background:var(--accent-fill);filter:brightness(1.07)}
 .si .nav:not(.nav-new){padding:10px 14px;margin-inline:14px;width:calc(100% - 28px)}

@@ -1,4 +1,5 @@
 <script setup>
+import EncoLogo from './EncoLogo.vue'
 import { nextTick, ref } from 'vue'
 import ContextMenu from './ContextMenu.vue'
 
@@ -93,7 +94,7 @@ function cancelRename() {
 <template>
   <div class="si">
     <div class="side-top">
-      <img class="enco-logo" src="../assets/enco.svg" alt="enco" width="80" height="20" />
+      <EncoLogo />
       <span class="grow"></span>
       <button class="ib" title="收起侧栏" aria-label="收起侧栏" @click="emit('collapse')">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
