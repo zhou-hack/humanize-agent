@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import GrowthEditor from './GrowthEditor.vue'
 import GrowthActions from './GrowthActions.vue'
 import { getJson } from '../api'
+import { kinds, states, periodsFor, summarize, reportText } from '../growthReport'
 import { sample, terms } from '../growthSample'
 
 const emit = defineEmits(['close', 'source', 'draft'])
@@ -53,25 +54,36 @@ onMounted(() => {
 })
 onUnmounted(() => { closed = true; clearTimeout(timer) })
 
-const events = computed(() => demo.value ? sample.slice(0, term.value + 1).reverse() : records.value)
-const goals = computed(() => {
-  const latest = new Map()
-  for (const row of events.value) {
-    if (row.goal && !latest.has(row.goal)) latest.set(row.goal, row.goal_status)
-  }
-  return [...latest]
+const mode = ref('all')
+const start = ref('')
+const filter = ref('')
+const periods = computed(() => periodsFor(records.value, mode.value))
+const period = computed(() => periods.value.find(p => p.from === start.value) ?? periods.value[0])
+const events = computed(() => {
+  if (demo.value) return sample.slice(0, term.value + 1).reverse()
+  const { from, to } = period.value
+  return records.value.filter(row => (!from || (row.date >= from && row.date <= to))
+    && (!filter.value || row.kind === filter.value))
 })
-const skills = computed(() => {
-  const counts = new Map()
-  for (const row of events.value) {
-    for (const { name, level } of row.skills) {
-      const key = name.toLowerCase()
-      if (!counts.has(key)) counts.set(key, { name, level, count: 0 })
-      counts.get(key).count++
-    }
-  }
-  return [...counts.values()].sort((a, b) => b.count - a.count)
-})
+const profile = computed(() => summarize(events.value))
+const skills = computed(() => profile.value.skills)
+const goals = computed(() => profile.value.goals)
+const title = computed(() => demo.value ? '虚拟示例 · 截至' + terms[term.value]
+  : period.value.label + (filter.value ? ' · ' + kinds[filter.value] : ''))
+function download() {
+  const file = new Blob([reportText(title.value, events.value)], { type: 'text/plain;charset=utf-8' })
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(file)
+  link.download = '成长档案-' + title.value + '.txt'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
+function review() {
+  const { from, to } = period.value
+  const range = from ? from + ' 至 ' + to : '全部时间'
+  const kind = filter.value ? '，限定 kind=' + filter.value : ''
+  emit('draft', '请用 growth-review 复盘我的成长账本，范围为' + range + kind + '。按日期引用原话，说明进步、偏离目标之处和下一步。')
+}
 const axes = computed(() => skills.value.slice(0, 6))
 const scale = computed(() => Math.max(3, axes.value[0]?.count ?? 0))
 function point(i, radius) {
@@ -81,8 +93,6 @@ function point(i, radius) {
 function polygon(ratio) {
   return axes.value.map((item, i) => point(i, 80 * (ratio ?? item.count / scale.value)).join(',')).join(' ')
 }
-const kinds = { study:'学习', project:'项目', competition:'竞赛', internship:'实习', interest:'兴趣', goal:'目标', other:'经历' }
-const states = { active:'进行中', completed:'已完成', paused:'已搁置' }
 </script>
 
 <template>
@@ -109,6 +119,26 @@ const states = { active:'进行中', completed:'已完成', paused:'已搁置' }
         <p role="status" v-if="pending">还有 {{ pending }} 条消息正在整理，完成后自动刷新。</p>
         <p v-if="failed">{{ failed }} 条消息抽取失败，档案可能不完整。</p>
       </template>
+      <fieldset v-if="!demo && records.length" class="growth-filter" :disabled="editing !== null">
+        <select aria-label="汇总周期" v-model="mode" @change="start = ''">
+          <option value="all">全部时间</option><option value="week">按周</option>
+          <option value="term">按学期</option><option value="year">按年</option>
+        </select>
+        <select v-if="mode !== 'all'" aria-label="选择时段" :value="period.from" @change="start = $event.target.value">
+          <option v-for="p in periods" :key="p.from" :value="p.from">{{ p.label }}</option>
+        </select>
+        <select aria-label="经历类型" v-model="filter">
+          <option value="">全部类型</option>
+          <option v-for="(label, key) in kinds" :key="key" :value="key">{{ label }}</option>
+        </select>
+      </fieldset>
+      <div v-if="events.length" class="growth-summary">
+        <span>{{ profile.summary }}</span>
+        <div class="growth-row-actions" v-if="editing === null">
+          <button v-if="!demo" class="link" @click="review">用 AI 复盘</button>
+          <button class="link" @click="download">导出文本</button>
+        </div>
+      </div>
       <div v-if="events.length" class="growth-grid">
         <aside>
           <h3>技能证据</h3>
@@ -147,6 +177,7 @@ const states = { active:'进行中', completed:'已完成', paused:'已搁置' }
           </article>
         </section>
       </div>
+      <div v-else-if="records.length" class="none">所选范围没有记录，请更换时段或类型。</div>
       <div v-else-if="!loading && !error && !pending" class="none">
         <h3>还没有成长记录</h3>
         聊聊最近做的项目、学到的技能，或打开四年示例看看。
