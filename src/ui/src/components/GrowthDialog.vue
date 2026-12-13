@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import GrowthEditor from './GrowthEditor.vue'
 import GrowthActions from './GrowthActions.vue'
+import GrowthSetup from './GrowthSetup.vue'
 import { getJson } from '../api'
 import { kinds, states, periodsFor, summarize, reportText } from '../growthReport'
 import comparison from '../growthAnswers.json'
@@ -31,6 +32,7 @@ const error = ref('')
 const loading = ref(false)
 const pending = ref(0)
 const failed = ref(0)
+const empty = computed(() => !marker.value && !records.value.length && !pending.value && !error.value && !loading.value)
 let timer
 let closed = false
 
@@ -108,10 +110,10 @@ function polygon(ratio) {
 </script>
 
 <template>
-  <dialog ref="dialog" class="growth" aria-labelledby="growth-title" @close="emit('close')">
+  <dialog ref="dialog" class="growth" :class="{ onboarding: empty && page === 'records' }" aria-labelledby="growth-title" @close="emit('close')">
     <header>
       <h2 id="growth-title" class="grow">成长档案</h2>
-      <button v-if="page === 'records'" class="link" :disabled="loading || editing !== null" @click="refresh">{{ loading ? '读取中…' : '刷新记录' }}</button>
+      <button v-if="page === 'records' && !empty" class="link" :disabled="loading || editing !== null" @click="refresh">{{ loading ? '读取中…' : '刷新记录' }}</button>
       <button class="ib" aria-label="关闭成长档案" @click="dialog.close()">✕</button>
     </header>
     <nav class="growth-pages" aria-label="档案视图">
@@ -119,7 +121,9 @@ function polygon(ratio) {
         :disabled="editing !== null" @click="switchPage(key)">{{ label }}</button>
     </nav>
     <div class="growth-scroll">
-      <GrowthActions :section="page" :show-tools="!marker && editing === null" @draft="emit('draft', $event)" />
+      <GrowthActions :section="page" :show-tools="!marker && editing === null && records.length > 0" @draft="emit('draft', $event)" />
+      <GrowthSetup v-if="empty"
+        v-show="page === 'records'" @saved="refresh" @skip="emit('close')" />
       <template v-if="demo || page === 'records'">
         <section v-if="demo" class="growth-term">
           <strong>林遥 · {{ terms[term] }}</strong>
@@ -205,12 +209,6 @@ function polygon(ratio) {
         </div>
         <div v-else-if="marker && !loading && !error" class="none">未找到这条依据，记录可能已移除或编号有误。</div>
         <div v-else-if="records.length" class="none">所选范围没有记录，请更换时段或类型。</div>
-        <div v-else-if="!loading && !error && !pending" class="none">
-          <h3>从一件小事开始</h3>
-          <p>记下这周做过的项目、学过的技能，或想尝试的方向。</p>
-          <button class="btn pri" @click="switchPage('checkin')">写下第一条记录</button>
-          <button class="btn" @click="switchPage('demo')">看看四年示例</button>
-        </div>
       </template>
     </div>
   </dialog>

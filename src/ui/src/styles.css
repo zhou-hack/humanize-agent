@@ -703,6 +703,12 @@ pre{margin:0}
 .growth-sheet textarea{background:var(--bg);padding:10px 12px}
 .growth-sheet textarea::placeholder{color:var(--muted);opacity:1}
 .growth-sheet .btn{padding:9px 16px}
+.growth.onboarding{width:min(600px,94vw)}
+.growth-setup .setup-progress,.growth-setup .growth-row-actions{display:flex;align-items:center;justify-content:space-between}
+.growth-setup .setup-progress{font-size:13px;color:var(--accent-ink)}
+.growth-setup h3{margin-top:18px;font-size:23px}
+.growth-setup .growth-row-actions{margin-top:4px;font-size:14px}
+.growth-setup [role=alert]{color:var(--err)}
 .growth-sheet input[type=file]::file-selector-button{background:var(--side);border:1px solid var(--line2);border-radius:7px;padding:6px 12px;color:var(--text);margin-right:12px;cursor:pointer}
 .growth .none .btn{margin:20px 5px 0}
 .growth-compare p{color:var(--text)}

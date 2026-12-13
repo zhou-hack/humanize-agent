@@ -12,6 +12,7 @@ import { replayAgents, replayChannel } from './teamReplay'
 import { useHistory, baseName, formatDay } from './composables/useHistory'
 import { useTheme } from './composables/useTheme'
 import { useToast } from './composables/useToast'
+import { getJson } from './api'
 
 const {
   msgs, steps, agents, channel, activeMembers, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy,
@@ -173,6 +174,14 @@ watch(urlId, (id) => {
   window.history.replaceState(null, '', url)
 })
 
+async function offerGrowthSetup() {
+  if (view.value !== 'home' || settingsOpen.value) return
+  const result = await getJson('/api/growth').catch(() => null)
+  if (!result || result.events.length || result.pending || result.failed) return
+  if (view.value === 'home' && !growthOpen.value && !searchOpen.value && !settingsOpen.value
+    && !phoneRunning.value && !document.querySelector('.box-input')?.value) openGrowth()
+}
+
 onMounted(async () => {
   window.addEventListener('keydown', onShortcut)
   window.addEventListener('hashchange', onHashChange)
@@ -188,6 +197,7 @@ onMounted(async () => {
   historyTimer = setInterval(() => { void history.load() }, 1000)
   const id = urlId.value
   if (id && id !== idFromHash()) window.history.replaceState(null, '', `#/${encodeURIComponent(id)}`)
+  void offerGrowthSetup()
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onShortcut)
@@ -328,6 +338,7 @@ async function handleTeamMode(enabled) {
 
 function onSettingsSaved(view) {
   model.value = view.model
+  if (firstRun.value) nextTick(offerGrowthSetup)
   firstRun.value = false
   showToast('模型配置已保存并生效')
 }
