@@ -80,7 +80,7 @@ export async function extract(llm: LlmClient, text: string, createdAt: number, m
   const response = await llm.complete({
     system: renderPrompt('task/growth') + (material ? '\n' + renderPrompt('task/growth-material') : ''),
     messages: [{ role: 'user', content: JSON.stringify({ today, text }) }],
-    signal: AbortSignal.timeout(material ? 120000 : 30000)
+    signal: AbortSignal.timeout(120000)
   })
   const raw = response.content.flatMap(b => b.type === 'text' ? [b.text] : []).join('').trim()
   const events: unknown = JSON.parse(raw.replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, ''))
