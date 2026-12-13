@@ -378,6 +378,16 @@ pre{margin:0}
 .markdown th,.markdown td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}
 .markdown img{max-width:100%;height:auto}
 .markdown hr{border:0;border-top:1px solid var(--line);margin:1em 0}
+.markdown .event-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:14px;margin:16px 0;font:14px/1.65 Inter,"Noto Sans SC",system-ui,sans-serif}
+.event-cards article{min-width:0;padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--card)}
+.event-cards header{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
+.markdown .event-cards h4{margin:0;font:600 18px/1.45 var(--serif)}
+.event-cards .event-status{padding:3px 10px;border-radius:12px;font-size:12px;font-weight:500;color:var(--accent-ink);background:var(--accent-soft)}
+.event-cards dl{border-top:1px solid var(--line);margin:14px 0 0;padding-top:12px}
+.event-cards dt{font-size:12px;color:var(--muted);font-weight:500;margin-bottom:3px}
+.event-cards dd{margin:0}
+.event-cards dd+dt{margin-top:10px}
+.event-cards dd strong{display:inline-block;max-width:100%;color:var(--accent-ink)}
 
 /* ---------- 问卷 / 审批卡片 ---------- */
 .qcard{width:min(560px,100%);background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px;box-shadow:var(--shadow);transition:box-shadow .3s,background-color .3s,border-color .3s}
