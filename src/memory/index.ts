@@ -123,7 +123,7 @@ export class MemoryService {
     await this.initialize()
     return this.serializeSession(async () => {
       const conversation = this.store.findConversation(conversationId)
-      if (!conversation) return false
+      if (!conversation || conversation.source === 'growth') return false
       // 已归档的对话也可以接着聊：切过去时重新打开它
       if (conversation.status !== 'active') this.store.reopenConversation(conversation.id)
       this.currentId = conversation.id

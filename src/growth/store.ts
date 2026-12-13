@@ -43,6 +43,19 @@ export class GrowthStore {
         name TEXT NOT NULL, status TEXT NOT NULL
       );
     `)
+    // 旧版建档来源可能已由摘要任务改名。只匹配同一时刻写入且未续聊的单条建档原话。
+    db.exec(`UPDATE conversations SET source = 'growth'
+      WHERE source IS NULL AND workspace IS NULL AND status = 'closed'
+        AND id IN (
+          SELECT m.conversation_id FROM messages m
+          JOIN growth_events e ON e.message_id = m.id
+          JOIN conversations c ON c.id = m.conversation_id
+          WHERE m.role = 'user' AND m.created_at = c.created_at
+            AND (m.text LIKE '学业背景：%' OR m.text LIKE '兴趣与实践：%' OR m.text LIKE '近期目标：%')
+            AND instr(m.text, e.evidence) > 0
+            AND NOT EXISTS (SELECT 1 FROM growth_jobs WHERE message_id = m.id)
+            AND NOT EXISTS (SELECT 1 FROM messages other WHERE other.conversation_id = m.conversation_id AND other.id <> m.id)
+        )`)
   }
 
   enqueue(id: number): void {
@@ -90,8 +103,8 @@ export class GrowthStore {
         throw new ToolError('conflict', '已有记录或正在整理消息，请刷新档案')
       }
       const id = randomUUID()
-      this.db.prepare(`INSERT INTO conversations(id, title, status, created_at, last_message_at)
-        VALUES (?, '我的成长起点', 'closed', ?, ?)`).run(id, now, now)
+      this.db.prepare(`INSERT INTO conversations(id, title, status, source, created_at, last_message_at)
+        VALUES (?, '我的成长起点', 'closed', 'growth', ?, ?)`).run(id, now, now)
       const source = this.db.prepare(`INSERT INTO messages(conversation_id, role, content, text, created_at)
         VALUES (?, 'user', ?, ?, ?)`).run(id, JSON.stringify(text), text, now)
       this.insertEvents(Number(source.lastInsertRowid), events)
@@ -168,9 +181,10 @@ export class GrowthStore {
     if (to !== undefined) checkDate(to)
     if (from && to && from > to) throw new ToolError('invalid_args', '起始日期不能晚于截止日期')
     const rows = this.db.prepare(`
-      SELECT e.*, m.conversation_id, m.created_at AS recorded_at,
+      SELECT e.*, m.conversation_id, m.created_at AS recorded_at, c.source IS 'growth' AS initial,
         g.name AS goal, g.status AS goal_status, coalesce(r.version, 0) AS version
       FROM growth_events e JOIN messages m ON m.id = e.message_id
+      JOIN conversations c ON c.id = m.conversation_id
       LEFT JOIN growth_edits r ON r.event_id = e.id
       LEFT JOIN growth_goals g ON g.event_id = e.id
       WHERE e.date BETWEEN ? AND ? AND (? IS NULL OR e.kind = ?)

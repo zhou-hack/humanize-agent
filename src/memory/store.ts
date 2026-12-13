@@ -7,7 +7,7 @@ import { ToolError } from '../tools/tool_calling/errors.js'
 export const DEFAULT_DATABASE_PATH = resolve(process.cwd(), 'src/data/memory/memory.db')
 
 export type ConversationStatus = 'active' | 'closed'
-export type ConversationSource = 'phone' | 'web'
+export type ConversationSource = 'phone' | 'web' | 'growth'
 export type MessageRole = 'user' | 'assistant' | 'tool'
 
 export interface Conversation {
@@ -15,7 +15,7 @@ export interface Conversation {
   title: string | null
   desc: string | null
   workspace: string | null
-  /** 对话的来源：`phone` 表示由手机上的任务发起，`web` 表示在电脑界面上发起。 */
+  /** growth 是建档原话的内部来源，不作为聊天展示。 */
   source: ConversationSource | null
   status: ConversationStatus
   summarizedMsgId: number | null
@@ -140,12 +140,12 @@ export class MemoryStore {
       .all().map(mapConversation)
   }
 
-  /** 进行中和已归档的对话都列出，按最近一条消息的时间倒序。 */
+  /** 进行中和已归档的聊天都列出，在分页前排除建档来源。 */
   listAllConversations(options: {
     limit: number
     before?: { lastMessageAt: number; id: string }
   }): Conversation[] {
-    const conditions: string[] = []
+    const conditions: string[] = ["source IS NOT 'growth'"]
     const parameters: Array<string | number> = []
     if (options.before) {
       conditions.push('(last_message_at < ? OR (last_message_at = ? AND id < ?))')
