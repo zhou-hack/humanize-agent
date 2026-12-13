@@ -138,7 +138,11 @@ export class GrowthStore {
     `).all(from ?? '0000-01-01', to ?? '9999-12-31', kind ?? null, kind ?? null,
       goal ?? null, goal ?? null, skill ?? null, skill ?? null, offset)
     const skills = this.db.prepare('SELECT name, level FROM growth_skills WHERE event_id = ?')
-    const events = rows.slice(0, 20).map(row => ({ ...row, skills: skills.all(row.id!) }))
+    const events = rows.slice(0, 20).map(row => ({
+      ...row,
+      citation: `[成长#${row.id}/${row.message_id}]`,
+      skills: skills.all(row.id!)
+    }))
     const status = this.db.prepare(`SELECT count(*) FILTER (WHERE attempts < 3) AS pending,
       count(*) FILTER (WHERE attempts >= 3) AS failed FROM growth_jobs WHERE done = 0`).get()
     return { events, has_more: rows.length > 20, ...status }
