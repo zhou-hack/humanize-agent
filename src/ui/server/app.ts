@@ -43,7 +43,7 @@ export interface UiRuntimeOptions {
   disableTeam?: boolean
   memory: Pick<
     MemoryService,
-    'growth' | 'startNewConversation' | 'store' | 'currentConversationId' | 'openConversation' | 'switchConversation'
+    'manageHistory' | 'growth' | 'startNewConversation' | 'store' | 'currentConversationId' | 'openConversation' | 'switchConversation'
   >
   createSession: (
     requestApproval: CommandApprovalHandler,
@@ -312,19 +312,26 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
         } catch {
           throw new HttpError(400, '历史会话 ID 无效')
         }
-        if (request.method === 'PATCH') {
-          const body = await readJson(request)
+        const body = request.method === 'PATCH' ? await readJson(request) : null
+        if (active || runStarting || bridgeRun || bridgeStarting || archiving) {
+          throw new HttpError(409, '任务执行期间不能管理对话')
+        }
+        if (body && body.archived === undefined) {
           const title = typeof body.title === 'string' ? body.title.trim() : ''
           if (!title || title.length > 100) throw new HttpError(400, '标题需为 1-100 个字符')
           if (!options.memory.store.renameClosedConversation(id, title)) {
             throw new HttpError(404, '历史会话不存在')
           }
         } else {
-          if (id === options.memory.currentConversationId) throw new HttpError(409, '请先切换到其他对话再删除')
-          if (!options.memory.store.deleteHistoryConversation(id)) {
-            const conversation = options.memory.store.findConversation(id)
-            if (!conversation || conversation.source === 'growth') throw new HttpError(404, '历史会话不存在')
-            throw new HttpError(409, '这条对话已有消息且尚未归档，暂时不能删除')
+          if (body && typeof body.archived !== 'boolean') throw new HttpError(400, 'archived 必须是布尔值')
+          const action = !body ? 'delete' : body.archived ? 'archive' : 'restore'
+          const wasCurrent = id === options.memory.currentConversationId
+          archiving = true
+          try {
+            if (!await options.memory.manageHistory(id, action)) throw new HttpError(404, '历史会话不存在')
+            if (wasCurrent && action !== 'restore') session.resetContext?.()
+          } finally {
+            archiving = false
           }
         }
         sendJson(response, 200, { ok: true })

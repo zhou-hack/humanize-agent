@@ -33,6 +33,8 @@ export class MemoryService {
   readonly summaries: MemorySummaryScheduler
   private readonly now: () => number
   private currentId: string | null = null
+  private freshStart = false
+  private resumedAt = 0
   private initialized = false
   private sessionQueue: Promise<void> = Promise.resolve()
 
@@ -58,7 +60,7 @@ export class MemoryService {
       await this.core.initialize()
       await this.summaries.recover()
       const active = this.store.getLatestActiveConversation()
-      if (active && this.now() - active.createdAt < CONVERSATION_LIFETIME_MS) {
+      if (!this.freshStart && active && this.now() - active.createdAt < CONVERSATION_LIFETIME_MS) {
         this.currentId = active.id
       }
       this.initialized = true
@@ -73,6 +75,8 @@ export class MemoryService {
     await this.initialize()
     return this.serializeSession(async () => {
       const conversation = this.store.createConversation(this.now())
+      this.freshStart = false
+      this.resumedAt = 0
       this.currentId = conversation.id
       return conversation
     })
@@ -115,10 +119,7 @@ export class MemoryService {
     return (await this.startNewConversation()).id
   }
 
-  /**
-   * 切换到一条已有的对话，之后的运行读写这条对话。只接受未归档的对话；
-   * 返回是否切换成功。
-   */
+  /** 切换到已有对话。显式续聊从切换时重新计算会话时限。 */
   async switchConversation(conversationId: string): Promise<boolean> {
     await this.initialize()
     return this.serializeSession(async () => {
@@ -126,7 +127,34 @@ export class MemoryService {
       if (!conversation || conversation.source === 'growth') return false
       // 已归档的对话也可以接着聊：切过去时重新打开它
       if (conversation.status !== 'active') this.store.reopenConversation(conversation.id)
+      this.freshStart = false
+      this.resumedAt = this.now()
       this.currentId = conversation.id
+      return true
+    })
+  }
+
+  async manageHistory(id: string, action: 'archive' | 'restore' | 'delete'): Promise<boolean> {
+    return this.serializeSession(async () => {
+      const conversation = this.store.findConversation(id)
+      if (!conversation || conversation.source === 'growth') return false
+      if (action === 'restore') {
+        this.store.reopenConversation(id)
+        return true
+      }
+      if (action === 'delete') {
+        if (!this.store.deleteHistoryConversation(id)) return false
+        this.summaries.cancel(id)
+      } else {
+        // 归档只改变状态，已有的闲置总结计划继续执行。
+        this.store.closeConversation(id)
+      }
+      if (this.currentId === id) {
+        this.currentId = null
+        this.resumedAt = 0
+        // 回到首页后首次发送应新建会话，不能写入另一条旧对话。
+        this.freshStart = true
+      }
       return true
     })
   }
@@ -147,9 +175,9 @@ export class MemoryService {
     }
 
     const current = this.currentId ? this.store.findConversation(this.currentId) : null
-    const active = current?.status === 'active' ? current : this.store.getLatestActiveConversation()
+    const active = this.freshStart ? null : current?.status === 'active' ? current : this.store.getLatestActiveConversation()
     if (active) {
-      if (this.now() - active.createdAt < CONVERSATION_LIFETIME_MS) {
+      if (this.now() - Math.max(active.createdAt, current?.id === active.id ? this.resumedAt : 0) < CONVERSATION_LIFETIME_MS) {
         this.currentId = active.id
         return active
       }
@@ -157,6 +185,8 @@ export class MemoryService {
     }
 
     const conversation = this.store.createConversation(this.now())
+    this.freshStart = false
+    this.resumedAt = 0
     this.currentId = conversation.id
     return conversation
   }

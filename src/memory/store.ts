@@ -203,19 +203,15 @@ export class MemoryStore {
   /** 仅允许改已归档会话；返回是否命中。 */
   renameClosedConversation(id: string, title: string): boolean {
     const result = this.db.prepare(
-      "UPDATE conversations SET title = ? WHERE id = ? AND status = 'closed'"
+      "UPDATE conversations SET title = ? WHERE id = ? AND status = 'closed' AND source IS NOT 'growth'"
     ).run(title, id)
     return Number(result.changes) > 0
   }
 
-  /** 空会话不会触发归档，在删除语句内检查，避免误删刚收到消息的会话。 */
   deleteHistoryConversation(id: string): boolean {
     const result = this.db.prepare(`
       DELETE FROM conversations
       WHERE id = ? AND source IS NOT 'growth'
-        AND (status = 'closed' OR NOT EXISTS (
-          SELECT 1 FROM messages WHERE conversation_id = conversations.id
-        ))
     `).run(id)
     return Number(result.changes) > 0
   }
