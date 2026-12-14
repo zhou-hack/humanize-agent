@@ -28,18 +28,19 @@ function pen(c: SKRSContext2D) {
     c.textBaseline = 'middle'
     let row = ''
     for (const char of String(value).replace(/\s+/g, ' ')) {
-      if (c.measureText(row + char).width > width) {
+      // 句末标点留在上一行，略微压缩该行，避免标点独占一行。
+      if (c.measureText(row + char).width > width && !/[，。？！、；：）」』]/u.test(char)) {
         if (--lines === 0) {
           row = Array.from(row).slice(0, -2).join('') + '…'
           break
         }
-        c.fillText(row, x, y)
+        c.fillText(row, x, y, width)
         y += size + 10
         row = ''
       }
       row += char
     }
-    c.fillText(row, x, y)
+    c.fillText(row, x, y, width)
   }
   return { box, dot, text }
 }
