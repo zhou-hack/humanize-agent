@@ -1,5 +1,6 @@
 import { Bridge, type BridgeEvent, type BridgeOptions, type BridgeStatus } from '../../bridge/bridge.js'
 import { IdentityStore } from '../../bridge/identity.js'
+import { ComputerSync } from '../../relay/computer_sync.js'
 import { RelayClient } from '../../relay/client.js'
 import { parseRelayUrl, type RelaySettings } from './relay_settings.js'
 
@@ -19,6 +20,8 @@ export interface RelayRuntimeView {
   currentTask: { id: string; title: string } | null
   lastTask: { id: string; title: string; status: string } | null
   /** 最近的几条运行日志，新的在后。 */
+  computerFiles: boolean
+  sync: string
   log: string[]
 }
 
@@ -53,6 +56,8 @@ async function hasDeviceId(identity: IdentityStore): Promise<boolean> {
  * 同一时间最多运行一个桥接。
  */
 export class RelayRuntime {
+  private readonly sync = new ComputerSync()
+  private relay?: RelayClient
   private bridge: Bridge | undefined
   private controller: AbortController | undefined
   private done: Promise<void> = Promise.resolve()
@@ -83,7 +88,17 @@ export class RelayRuntime {
   /** 当前状态。 */
   async view(): Promise<RelayRuntimeView> {
     const paired = hasDeviceId(await this.identityStore)
+    let sync: string
+    try {
+      sync = [this.bridge && this.phase === 'online' && !this.relay?.computerMessagesV2 ? '旧版服务仅同步正文' : '',
+        this.phase === 'online' && this.relay?.computerMessagesV2 && !this.relay.computerFiles ? '服务不支持文件交付' : '',
+        this.sync.status(), this.bridge?.campusStatus].filter(Boolean).join('，')
+    } catch {
+      sync = '同步队列不可用'
+    }
     return {
+      computerFiles: this.phase === 'online' && this.relay?.computerFiles === true,
+      sync,
       running: this.bridge !== undefined,
       phase: this.phase,
       detail: this.detail,
@@ -103,8 +118,10 @@ export class RelayRuntime {
     this.controller = controller
     this.pairing = null
     this.currentTask = null
+    this.relay = this.createRelay({ hostname, port })
     const bridge = await Bridge.create({
-      relay: this.createRelay({ hostname, port }),
+      relay: this.relay,
+      computerSync: this.sync,
       identityStore: await this.identityStore,
       agentBaseUrl: this.agentBaseUrl,
       workspaceDirectory: this.workspaceDirectory,
@@ -141,7 +158,10 @@ export class RelayRuntime {
     await this.stop()
     const identity = await this.identityStore
     if (!await hasDeviceId(identity)) throw new RelayRuntimeError('还没有绑定手机')
+    const device = await identity.load()
     await identity.clearDeviceId()
+    const { hostname, port } = parseRelayUrl(this.options.settings.url)
+    this.sync.revoke(`https://${hostname}:${port}/${device?.deviceId}`)
     this.appendLog('已解除绑定')
   }
 

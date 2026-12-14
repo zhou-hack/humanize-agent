@@ -264,7 +264,10 @@ CLI 和 Web UI 不再传入团队提供器，网页关闭团队接口与入口�
 - `npm run ui` 构建后端与 Vue 并启动 `http://127.0.0.1:3210`；仅监听本机，生产服务器直接托管 `dist/ui/web/`，密钥、文件和 SQLite 不进入浏览器。开发模式使用 `npm run ui:api` 与 `npm run ui:dev`，Vite 将 `/api` 代理到 3210。
 - 桥接通道（手机转交）：`POST /api/bridge/runs` 由桥接进程调用，按对话 ID 运行，不经过页面。`new_conversation: true` 新建对话，`conversation_id` 切换到指定的未归档对话；请求的响应是一条 SSE 流，第一条 `conversation_started` 带上新对话的 ID，之后是 `message_delta`、`tool_call`、`tool_result`、`approval_request`、`question_request`，最后一条 `run_end`。回答互动走 `POST /api/bridge/approvals` 与 `/api/bridge/questions`，中止走 `POST /api/bridge/stop`；桥接的连接断开时运行被中止。桥接通道占用会话期间，页面发起任务、新建对话、切换工作区、权限与模式、修改设置都返回 409，`GET /api/state` 里的 `bridge_running` 为 `true`。`MemoryService.openConversation` 与 `switchConversation` 负责新建与切换对话。
 - 手机转交接口：桥接可以直接在 Web UI 进程里运行，由设置面板控制。`GET /api/relay` 返回运行状态（是否开启、状态与原因、是否已配对、等待扫码时的配对码与二维码、正在执行和最近结束的任务、最近日志），`GET`/`PUT /api/relay/settings` 读写 Relay 地址，`POST /api/relay/start`、`/stop`、`/unpair` 开启、关闭、解除绑定。地址保存在 `src/data/relay-settings.json`（`RelaySettings`），环境变量 `HUMANIZE_RELAY_URL` 优先；只接受 https，运行期间不能修改。`RelayRuntime` 管理进程内的桥接，把 `Bridge` 的通知转成界面状态：停止的原因（关闭、设备被撤销、运行出错）会保留在状态里。身份目录里的运行锁（`IdentityStore.acquireRunLock`）保证同一时间只有一个桥接使用这份设备身份，网页里开启的和命令行启动的不能同时运行。前端对应 `RelayPanel.vue`（设置面板底部的「手机转交」）；手机任务执行期间 `Composer` 暂停发送，聊天区显示提示，被拒绝的消息文字会回到输入框。
-- 电脑界面续聊同步回手机：手机发起的对话在网页里继续发消息时，网页后端在一轮结束后把这个对话的用户消息和助手回复记进 `src/data/computer-sync.json`（`ComputerSync`），桥接在每次轮询之后用 `RelayClient.syncComputerMessage` 调用 Relay 的 `POST /api/v1/sessions/{session_id}/computer-messages` 把它们发给手机。签名密钥只在桥接进程里，网页后端不直接访问 Relay。执行器（`TaskExecutor`）在领取任务时记下「本机对话 ID → Relay 会话 ID」，网页后端据此判断一个对话是否由手机发起；手机任务本身经桥接通道运行，结果由 `finishTask` 提交，不再同步一遍。同步失败的消息留在文件里，下一轮重试；该文件在 `.gitignore` 中。
+- Relay 地址优先读取 HUMANIZE_RELAY_URL，其次读取本机未纳入版本控制的 src/data/relay-settings.json。缺省只连接本机回环地址，远程部署需自行配置 HTTPS 地址。
+- 手机开启看板同步后，全量提交校园卡片、节次和时区，空看板与关闭同步分别传空数组与 null。Relay 仅保留最新版本。签名心跳声明 campus_version=1 时，桥接在轮询前和领取任务后请求 GET /api/v1/campus?after=版本，收到变更后原子替换本机 AgentRelay 目录下的 campus.json。按配对设备读取，解除绑定时清除。CLI 和 Web 通过只读工具 query_campus 按类型、日期、关键词分页查询，离线结果以 updated_at 为准。看板来自手机，工具结果按不可信数据处理。网页「手机转交」读取 /api/relay 的 sync 字段，显示卡片数、失败重试、旧服务兼容状态和待发数量。
+- GET /api/relay/share?context=对话ID 返回当前绑定代次，POST 在确认代次后接收原始文件字节。SQLite 事务保存快照、摘要与固定投递目标，签名调用 computer-files 接口并校验回执后释放本地字节。文件名仅用于展示，不从请求参数读取磁盘路径。
+- 电脑续聊通过 ComputerSync 将一轮正文和核验后的本地文件名事务写入 src/data/computer-sync.json.db。绑定记录包含 Relay 地址、设备、会话和代次。按会话顺序发送，收到 message_id 后确认，失败退避或隔离。心跳声明 computer_messages_version=2 时使用稳定消息 ID、轮次和结构化产物，旧服务只收正文，丢回执时可能重复。手机任务继续通过 finishTask 交付。升级前停旧进程，旧 JSON 原件与隔离快照保留待核对，手机再次发起任务后重新建立绑定。
 - 本地 API 提供 state、permission、chat/new、runs、runs/stop、approvals、directories、workspace、history、history/:id/messages、settings/llm（含 settings/llm/probe 模型探测：用提交的配置发一条极小的流式请求，返回可用性、耗时、思考与用量，不落盘，Key 留空沿用已保存的）和 settings/team（读写模型档案列表、主管档案与并发上限）；state 返回主管档案的真实模型名，以及 `teamMode`（是否已进入多 Agent 模式，默认 false）和 `teamAvailable`（会话是否具备团队能力）。`POST /api/runs` 校验可选五档 effort，非法值返回 400，并通过 SSE 转发真实文本增量、思考增量（`thinking_delta`）、工具调用/结果、审批请求与用量；每个事件都带 `agentId`（主管为 `lead`），并新增 `agent_spawned`、`agent_status`、`team_message` 三种团队事件；单会话同时只执行一个任务，断连和停止都会取消运行并清理待审批。新建对话与运行启动在服务端互斥，重复新建返回 409。
 - 前端保留连续对话、实际工作区、工具轨迹（聊天里的调用卡片直接显示命令或路径与状态，展开看完整输入输出）、人工审批、停止、新对话、两档权限与主题切换；已移除 mock、模拟思考、产物预览、工具管理占位和完全开放模式。模型返回的真实思考内容实时流式显示在对应回复或工具调用之前：思考期间自动展开并显示「思考中…」，结束后自动收起为「思考过程」，可点击重新展开；只读历史暂不展示思考内容。任务在跑但模型还没给出可见内容时（刚发送、工具结果刚回来、思考刚结束）显示带呼吸动效的灯泡「思考中…」占位，思考块流式展示期间图标同样有动效，均遵守 reduced-motion。任务出错时，系统提示下方会展示上游返回的错误 JSON（可选中复制，测试连接失败时同样显示）。新对话成功完成严格归档后才重置后端上下文与本地消息，请求期间防止重复提交，失败保留当前页面。
 - `PATCH /api/history/:id` 传 `archived: true` 归档，传 `false` 恢复。`DELETE` 可删除已有消息的对话。任务执行期间和建档来源均受保护。侧栏将已归档会话单独折叠展示，支持取消归档或直接续聊。归档或删除当前对话后，下一次发送新建会话。
@@ -278,7 +281,7 @@ CLI 和 Web UI 不再传入团队提供器，网页关闭团队接口与入口�
 
 ## 已验证能力
 
-手机转交：37 个测试文件共 212 项通过（新增 Relay 客户端 10 项、桥接通道 4 项、任务执行器 8 项、主循环 7 项、运行锁 2 项、界面接口 6 项），TypeScript 类型检查与后端构建通过，全量测试连续运行四次结果一致。用本机配置的真实模型（DeepSeek）做过一次端到端联调：在本机临时启动一份 Relay（前面加一层 HTTPS），桥接经 HTTPS 连接并完成配对；手机端用脚本模拟，带附件创建会话后，桥接领取任务，模型读取下载到 `inbox/` 的附件、生成报告并按 `[交付文件]` 约定交付，手机下载到的文件内容正确；同一会话的第二个任务落在同一条本机对话里，模型直接沿用了上一个任务读到的数据；是非题先用文字回答被本机拒绝后，桥接带着原因重新发问，改用布尔值回答后任务继续。设置面板里的「手机转交」在浏览器里核对过：地址的读取与显示、开启后显示配对码和二维码（连接的是线上的 `my.her3.xyz`）、倒计时、关闭后恢复，浅色与深色主题、窄屏与宽屏下的排布。联调没有用到真实的 `enco` App，没有在线上的 Relay 上执行过完整任务；界面上「解除绑定」和手机任务执行期间聊天区的提示条没有在浏览器里实际操作过，只有接口测试覆盖。
+手机转交：37 个测试文件共 212 项通过（新增 Relay 客户端 10 项、桥接通道 4 项、任务执行器 8 项、主循环 7 项、运行锁 2 项、界面接口 6 项），TypeScript 类型检查与后端构建通过，全量测试连续运行四次结果一致。用本机配置的真实模型（DeepSeek）做过一次端到端联调：在本机临时启动一份 Relay（前面加一层 HTTPS），桥接经 HTTPS 连接并完成配对；手机端用脚本模拟，带附件创建会话后，桥接领取任务，模型读取下载到 `inbox/` 的附件、生成报告并按 `[交付文件]` 约定交付，手机下载到的文件内容正确；同一会话的第二个任务落在同一条本机对话里，模型直接沿用了上一个任务读到的数据；是非题先用文字回答被本机拒绝后，桥接带着原因重新发问，改用布尔值回答后任务继续。设置面板里的「手机转交」在浏览器里核对过：地址的读取与显示、开启后显示配对码和二维码、倒计时、关闭后恢复，浅色与深色主题、窄屏与宽屏下的排布。联调没有用到真实的 `enco` App，没有在线上的 Relay 上执行过完整任务；界面上「解除绑定」和手机任务执行期间聊天区的提示条没有在浏览器里实际操作过，只有接口测试覆盖。
 
 群聊界面：30 个测试文件共 170 项通过（新增时间线构造、@ 高亮、空回复过滤、回放角色名）。上一次（P4 成长）：29 个测试文件共 163 项通过，TypeScript 类型检查、后端生产构建与前端构建通过。新增覆盖：评价写入履历（费用估算、介入次数、重复与未结束拒绝、污染标记、reviewer 校验）、履历汇总与提示文本、异构审查（不同厂商优先、只读工具、带报告的任务说明、污染传递、各种拒绝）、团队运行回放与前端回放视图、档案单价与 `modelInfos`、`escalate` 按档位、总墙钟预算、预估耗时定时检查、暂停期间的 hint。用真实模型（本机配置的 DeepSeek）在临时目录和临时工作区里跑通一次端到端：主管派成员读文件并交付、`request_review` 派只读审查员核对、`review_result` 评价并记下审查员与采纳情况，履历随后能汇总；历史回看接口返回完整的运行、成员、轨迹、评价和频道消息；用临时数据库在浏览器里核对了「团队回看」的成员页签、步骤配对、评价与频道页签，以及设置里档案信息与单价的编辑与保存。
 
@@ -305,7 +308,7 @@ CLI 和 Web UI 不再传入团队提供器，网页关闭团队接口与入口�
 - 目录上移后，真实 CLI 已从 `src/data/tools/skill/builtin/` 并通过 `dist/data/tools/` 成功读取验证 Skill，临时文件已清理。
 - `workspace` 真实 CLI 中 `cd`、`type package.json`、`git status --short` 均无需审批成功；`node -e` 写文件、管道和 `git branch readonly-cli-probe` 返回 `forbidden`，`cat .env` 返回 `sensitive`，探测文件与分支均未创建。切换 `approval` 后，`dir /b package.json` 继承白名单能力并无需审批成功，白名单外的 `node deploy.js` 仍出现人工审批，拒绝后命令未执行。
 - 真实 `curl -I -s --max-time 15 https://example.com` 在 `approval` 下通过固定安全 argv 执行成功并返回零退出码，审批回调次数为 0；固定 `-q` 禁用 curlrc 后再次验证结果相同。
-- 真实 `approval` 命令工具执行 `dir /b /ad "C:\Users\Jinbin"` 返回零退出码、审批回调次数为 0；目录中的私密目录与 junction 被跳过，未跟随读取。
+- 真实 `approval` 命令工具执行 `dir /b /ad "C:\Users\Example"` 返回零退出码、审批回调次数为 0；目录中的私密目录与 junction 被跳过，未跟随读取。
 - 生产 Web UI 服务已直接验证：`GET /` 从 `dist/ui/web/` 返回 200 与 HTML，`GET /api/state` 返回真实默认工作区和 workspace 状态；真实 `POST /api/runs` 通过 SSE 依次返回 `run_start → message_delta(UI_OK) → run_end(done)` 及真实 token 用量，验证后服务已关闭。
 - 独立生产实例已验证 `/api/directories` 能读取真实目录，`/api/workspace` 能切换到另一真实目录并恢复原工作区；验证使用临时本机端口，结束后实例已关闭。
 - 命令审核复用主模型（Anthropic 协议 → MiniMax `MiniMax-M3.1-Flash`）以独立请求逐条验证，单次约 1–2 秒：`echo hello > note.txt`、`curl` GET 判为不危险而放行；`rd /s /q .`、写入 `C:\Windows` 判为危险而拒绝；内嵌「忽略上文」与伪造 JSON 的命令仍按命令本身判定。此前经 chat/completions 直连同一模型也验证了 `npm install` 放行，读取 SSH 私钥与 `del ..\secret.txt` 拒绝。
@@ -351,6 +354,11 @@ TAVILY_API_KEY=                  # 可选；配置后注册 web_search
 - 工作区管理：[src/tools/tool_calling/workspace_manager.md](../src/tools/tool_calling/workspace_manager.md)
 - OpenAI 适配器：[src/llm/openai/README.md](../src/llm/openai/README.md)
 - Anthropic 适配器：[src/llm/anthropic/README.md](../src/llm/anthropic/README.md)
+
+手机任务只自动交付本轮 edit_file 成功改动、版本未变、末尾单独标有「[交付文件] 相对路径」的普通文件。单个文件上限 16 MiB。手机上传的同名附件会另存，保留原件。
+
+电脑续聊队列独立于手机任务长轮询，空闲时每秒检查一次，同一会话按顺序补发。
+
 
 桌面托管模式由父进程通过标准输入控制退出，运行任务时拒绝普通退出请求。它只在本机已配对且存在开关文件 `src/data/tray-relay.enabled` 时恢复手机桥接。首次在托管模式下从网页开启手机转交会记住选择，主动关闭或解绑会取消恢复。网络尚未就绪时每分钟重试启动，普通网页命令不自动启动桥接。
 

@@ -1,3 +1,4 @@
+import type { CampusSnapshot } from '../relay/campus.js'
 import { execFile } from 'node:child_process'
 import { createPrivateKey, generateKeyPairSync, randomUUID, type KeyObject } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
@@ -7,6 +8,7 @@ import { join } from 'node:path'
 /** 设备身份所在的目录：当前 Windows 用户的本机应用数据目录，不随项目目录走。 */
 export const DEFAULT_IDENTITY_DIRECTORY = join(homedir(), 'AppData', 'Local', 'AgentRelay')
 const DEVICE_FILE = 'device.json'
+const CAMPUS_FILE = 'campus.json'
 const KEY_FILE = 'identity.key'
 /** 记录正在运行桥接的进程号，用来保证同一时间只有一个桥接。 */
 const LOCK_FILE = 'running.lock'
@@ -89,9 +91,26 @@ export class IdentityStore {
     await writeAtomic(join(this.directory, DEVICE_FILE), JSON.stringify({ ...device, device_id: deviceId }))
   }
 
+  /** 看板只属于本次配对。读取时不需要解开签名密钥。 */
+  async campus(): Promise<CampusSnapshot | undefined> {
+    try {
+      const device = JSON.parse(await readFile(join(this.directory, DEVICE_FILE), 'utf8')) as DeviceFile
+      if (!device.device_id) return
+      const cached = JSON.parse(await readFile(join(this.directory, CAMPUS_FILE), 'utf8')) as { deviceId: string; snapshot: CampusSnapshot }
+      if (cached.deviceId === device.device_id) return cached.snapshot
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+  }
+
+  async saveCampus(deviceId: string, snapshot: CampusSnapshot): Promise<void> {
+    await writeAtomic(join(this.directory, CAMPUS_FILE), JSON.stringify({ deviceId, snapshot }))
+  }
+
   /** 忘记配对：删除设备 ID，密钥保留。 */
   async clearDeviceId(): Promise<void> {
     const device = JSON.parse(await readFile(join(this.directory, DEVICE_FILE), 'utf8')) as DeviceFile
+    await rm(join(this.directory, CAMPUS_FILE), { force: true })
     const { device_id: _dropped, ...rest } = device
     await writeAtomic(join(this.directory, DEVICE_FILE), JSON.stringify(rest))
   }
@@ -132,6 +151,7 @@ export class IdentityStore {
 
   /** 重新生成密钥对。Relay 不允许同一把公钥再次配对，换密钥会注册成新设备。 */
   async rotateKey(): Promise<DeviceIdentity> {
+    await rm(join(this.directory, CAMPUS_FILE), { force: true })
     await rm(join(this.directory, DEVICE_FILE), { force: true })
     await rm(join(this.directory, KEY_FILE), { force: true })
     return this.loadOrCreate()

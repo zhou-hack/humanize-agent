@@ -10,6 +10,7 @@ import {
   type AgentRunResult
 } from '../agent/index.js'
 import type { LlmClient } from '../llm/types.js'
+import { campusTool } from '../relay/campus.js'
 import { renderPrompt } from '../prompt/loader.js'
 import { createMemoryTools, type MemoryService } from '../memory/index.js'
 import { TeamHost, type TeamChannelState } from '../team/host.js'
@@ -267,6 +268,7 @@ async function buildAgent(
   // 成员从同一组工具里按名字挑子集：权限、审批与命令审核都与会话一致
   const baseTools = [
     ...sessionTools,
+    campusTool(),
     ...(options.memory.growth ? [options.memory.growth.tool()] : []),
     ...createMemoryTools({ store: options.memory.store, core: options.memory.core }),
     ...(options.askUser ? createAskUserTools({ requestAnswer: options.askUser }) : []),

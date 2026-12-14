@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import {
   RelayClient,
@@ -8,6 +8,7 @@ import {
   type RelayFile,
   type RelayTask
 } from '../relay/client.js'
+import { EditedFiles, shareableFile } from '../relay/edited_files.js'
 import type { ComputerSync } from '../relay/computer_sync.js'
 import { AgentError, answerInteraction, runAgent, type BridgeEvent } from './agent.js'
 
@@ -33,6 +34,7 @@ export interface TaskExecutorOptions {
   readFile?: (path: string) => Promise<Buffer>
   /** 记下本机对话对应的 Relay 会话，电脑界面续聊时据此把消息同步给手机。 */
   computerSync?: ComputerSync
+  syncTarget?: string
   log?: (message: string) => void
 }
 
@@ -47,7 +49,7 @@ export interface TaskOutcome {
 }
 
 /** 要交付给手机的文件：模型在最终回复里用这样的行列出，每行一个，路径相对于工作区。 */
-const DELIVERY_LINE = /^\[交付文件\][ \t]*(.*?)[ \t]*$/gmu
+const DELIVERY_LINE = /^\[交付文件\][ \t]+(\S.*)$/u
 
 /** Relay 侧拒绝继续处理这个任务（租约失效、设备被撤销等）。 */
 export class TaskAbandoned extends Error {
@@ -87,6 +89,8 @@ export class TaskExecutor {
     let responseCursor = 0
     let outcome: TaskOutcome = { status: 'failed', text: '', fileIds: [], reason: '任务意外结束' }
     // 模型在最终回复里列出的交付文件（工作区内的相对路径）
+    const edits = new EditedFiles()
+    const versions = new Map<string, string>()
     let deliverables: string[] = []
     let forwarding: Promise<void> = Promise.resolve()
     let forwardingFailed = false
@@ -191,7 +195,7 @@ export class TaskExecutor {
       // 新会话：等本机后端建好对话后，把对话 ID 报告给 Relay，之后的任务才能续聊
       let contextReported = false
       // 续聊的任务已经带着本机对话 ID：先记下对应关系
-      if (task.context_id) await this.options.computerSync?.bindConversation(task.context_id, task.session_id)
+      if (task.context_id && this.options.syncTarget) this.options.computerSync?.bindConversation(task.context_id, task.session_id, this.options.syncTarget)
       await runAgent(agentBaseUrl, {
         text,
         modelNote,
@@ -202,7 +206,7 @@ export class TaskExecutor {
           switch (incoming.type) {
             case 'conversation_started':
               await event('context_created', { context_id: incoming.conversation_id })
-              await this.options.computerSync?.bindConversation(incoming.conversation_id, task.session_id)
+              if (this.options.syncTarget) this.options.computerSync?.bindConversation(incoming.conversation_id, task.session_id, this.options.syncTarget)
               contextReported = true
               break
             case 'message_delta':
@@ -214,16 +218,30 @@ export class TaskExecutor {
               }
               break
             case 'tool_call':
+              edits.called(incoming.agentId, incoming.callId, incoming.name)
               await flushText()
               await event('tool_call', {
+                agent_id: incoming.agentId,
                 call_id: incoming.callId,
                 name: incoming.name,
                 args: incoming.args
               })
               break
-            case 'tool_result':
-              await event('tool_result', { call_id: incoming.callId, result: incoming.result })
+            case 'tool_result': {
+              const file = edits.finished(incoming.agentId, incoming.callId, incoming.result)
+              if (file) {
+                const key = file.replaceAll('\\', '/')
+                versions.delete(key)
+                try {
+                  const bytes = await this.deliveryBytes(file)
+                  versions.set(key, createHash('sha256').update(bytes).digest('hex'))
+                } catch {
+                  // 不可交付的编辑不影响对话。
+                }
+              }
+              await event('tool_result', { agent_id: incoming.agentId, call_id: incoming.callId, result: incoming.result })
               break
+            }
             case 'approval_request': {
               const { event_id } = await event('approval_request', {
                 command: incoming.command,
@@ -282,7 +300,7 @@ export class TaskExecutor {
     if (forwardingFailed) throw new TaskAbandoned('任务已被 Relay 结束')
     if (outcome.status === 'completed' && deliverables.length > 0) {
       // 交付文件先上传，拿到 file_id 后才能在结果里引用
-      const uploaded = await this.uploadDeliverables(task, deliverables)
+      const uploaded = await this.uploadDeliverables(task, deliverables, versions)
       outcome.fileIds = uploaded.fileIds
       outcome.text += uploaded.note
     }
@@ -292,8 +310,13 @@ export class TaskExecutor {
   /** 下载任务附件到工作区的 inbox/<任务 ID>/，校验 SHA-256；返回相对路径。 */
   private async downloadAttachments(task: RelayTask): Promise<string[]> {
     if (task.files.length === 0) return []
-    const directory = path.join(this.options.workspaceDirectory, ATTACHMENT_DIRECTORY, task.task_id)
-    await mkdir(directory, { recursive: true })
+    if (!/^[a-z0-9_-]+$/iu.test(task.task_id)) throw new Error('任务编号无效')
+    let directory = await realpath(this.options.workspaceDirectory)
+    for (const part of [ATTACHMENT_DIRECTORY, task.task_id]) {
+      directory = path.join(directory, part)
+      await mkdir(directory, { recursive: true })
+      if (await realpath(directory) !== directory || !(await lstat(directory)).isDirectory()) throw new Error('附件目录无效')
+    }
     const saved: string[] = []
     for (const file of task.files) {
       saved.push(await this.saveAttachment(file, directory))
@@ -303,46 +326,52 @@ export class TaskExecutor {
 
   private async saveAttachment(file: RelayFile, directory: string): Promise<string> {
     if (file.expired) throw new Error(`附件「${file.name}」已在 Relay 上过期，请重新上传`)
-    const target = path.join(directory, sanitize(file.name))
+    const name = sanitize(file.name)
+    let target = path.join(directory, name)
     if (!target.startsWith(directory + path.sep)) throw new Error(`附件文件名无效：${file.name}`)
     const { bytes } = await this.download(file.file_id)
     if (bytes.length > MAX_ATTACHMENT_BYTES) throw new Error(`附件「${file.name}」超过大小限制`)
     const digest = createHash('sha256').update(bytes).digest('hex')
     if (file.sha256 && digest !== file.sha256) throw new Error(`附件「${file.name}」校验失败，请重新上传`)
-    await writeFile(target, bytes)
+    for (let i = 1; ; i++) {
+      try {
+        await writeFile(target, bytes, { flag: 'wx' })
+        break
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || i >= 100) throw error
+        target = path.join(directory, i + '-' + name)
+      }
+    }
     // 交给模型的路径统一用正斜杠，与文件工具的相对路径写法一致
     return [ATTACHMENT_DIRECTORY, path.basename(directory), path.basename(target)].join('/')
   }
 
-  /**
-   * 上传交付文件，返回 file_id。单个文件读不到或超过大小上限时跳过它并记录日志，
-   * 其余文件照常上传；上传失败的原因写进最终文字，让手机上的用户知道。
-   */
-  private async uploadDeliverables(task: RelayTask, files: string[]): Promise<{ fileIds: string[]; note: string }> {
-    const read = this.options.readFile ?? ((file: string) => readFile(file))
-    const root = path.resolve(this.options.workspaceDirectory)
+  private async deliveryBytes(file: string): Promise<Buffer> {
+    const checked = await shareableFile(this.options.workspaceDirectory, file)
+    if (!checked || checked.stat.size > MAX_ATTACHMENT_BYTES) throw new Error('文件受限或过大')
+    const bytes = await (this.options.readFile ?? readFile)(checked.full)
+    const after = await shareableFile(this.options.workspaceDirectory, file)
+    if (!after || after.stat.ino !== checked.stat.ino || bytes.length !== checked.stat.size ||
+        after.stat.ctimeMs !== checked.stat.ctimeMs) throw new Error('文件已变更')
+    return bytes
+  }
+
+  private async uploadDeliverables(task: RelayTask, files: string[], versions: Map<string, string>) {
     const fileIds: string[] = []
-    const problems: string[] = []
+    let failed = 0
     for (const relative of files) {
-      const absolute = path.resolve(root, relative)
-      if (absolute !== root && !absolute.startsWith(root + path.sep)) {
-        problems.push(`${relative}（不在工作区内）`)
-        continue
-      }
       try {
-        const bytes = await read(absolute)
-        if (bytes.length > MAX_ATTACHMENT_BYTES) {
-          problems.push(`${relative}（超过 16 MiB）`)
-          continue
-        }
+        const digest = versions.get(relative)
+        if (!digest) throw new Error('本轮没有成功编辑')
+        const bytes = await this.deliveryBytes(relative)
+        if (createHash('sha256').update(bytes).digest('hex') !== digest) throw new Error('版本已变更')
         fileIds.push((await this.options.relay.uploadFile(task.task_id, path.basename(relative), contentType(relative), bytes)).file_id)
       } catch (error) {
         if (error instanceof RelayError && (error.status === 409 || error.status === 401 || error.status === 404)) throw error
-        this.log(`任务 ${task.task_id}：交付文件 ${relative} 上传失败：${describe(error)}`)
-        problems.push(`${relative}（上传失败）`)
+        failed++
       }
     }
-    return { fileIds, note: problems.length > 0 ? `\n\n[以下文件没能交付：${problems.join('、')}]` : '' }
+    return { fileIds, note: failed ? '\n\n有 ' + failed + ' 个文件未交付，请检查本轮编辑记录、文件版本、大小或网络。' : '' }
   }
 
   /** 任务说明：手机发来的摘要或完整上下文，加上附件在本机工作区里的位置。 */
@@ -371,7 +400,7 @@ const DELIVERY_NOTE = [
   '',
   '',
   '[本次任务来自用户的手机。最终回复会原样显示在手机上，请直接写结论，不要提到这段说明。]',
-  '[如果任务要求生成或修改文件，把需要交给用户的文件保存在当前工作区内，并在最终回复的末尾，',
+  '[如果任务要求生成或修改文件，用 edit_file 在当前工作区编辑要交付的文件（仅支持本轮成功改动且不超过 16 MiB 的文件），并在最终回复的末尾，',
   '每个文件单独一行写出：[交付文件] 文件在工作区内的相对路径。没有需要交付的文件就不要写这种行。]'
 ].join('\n')
 
@@ -381,12 +410,20 @@ const DELIVERY_NOTE = [
  */
 export function splitDeliverables(text: string): { text: string; files: string[] } {
   const files: string[] = []
-  const cleaned = text.replace(DELIVERY_LINE, (_match, raw: string) => {
-    const relative = path.posix.normalize(raw.trim().replaceAll('\\', '/').replace(/^\.\//u, ''))
-    if (isInsideWorkspace(relative)) files.push(relative)
-    return ''
-  })
-  return { text: cleaned.replace(/\n{3,}/gu, '\n\n').trim(), files: [...new Set(files)] }
+  const lines = text.trimEnd().split(/\r?\n/u)
+  let fence = ''
+  let start = lines.length
+  for (const [i, line] of lines.entries()) {
+    const marker = /^ {0,3}(\x60{3,}|~{3,})(.*)$/u.exec(line)
+    if (marker && !fence) fence = marker[1]!
+    else if (marker && marker[1]!.startsWith(fence) && !marker[2]!.trim()) fence = ''
+    if (fence || !DELIVERY_LINE.test(line)) start = i + 1
+  }
+  for (const line of lines.slice(start)) {
+    const relative = DELIVERY_LINE.exec(line)![1]!.trim().replaceAll('\\', '/').replace(/^\.\//u, '')
+    if (isInsideWorkspace(relative) && !relative.split('/').includes('..')) files.push(relative)
+  }
+  return { text: lines.slice(0, start).join('\n').trimEnd(), files: [...new Set(files)] }
 }
 
 /** 相对路径，且停留在工作区内（不以 ../ 开头，不是绝对路径）。 */

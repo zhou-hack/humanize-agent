@@ -90,9 +90,9 @@ export function parseRelayUrl(address: string): { hostname: string; port: number
   } catch {
     throw new SettingsError(`Relay 地址不是有效的网址：${address}`)
   }
-  if (parsed.protocol !== 'https:') throw new SettingsError('Relay 地址只支持 https，例如 https://my.her3.xyz:9174')
+  if (parsed.protocol !== 'https:') throw new SettingsError('Relay 地址只支持 https，例如 https://relay.example.com:9174')
   if (!parsed.hostname || parsed.username || parsed.password || (parsed.pathname !== '/' && parsed.pathname !== '') || parsed.search || parsed.hash) {
-    throw new SettingsError('Relay 地址只需填写主机和端口，例如 https://my.her3.xyz:9174')
+    throw new SettingsError('Relay 地址只需填写主机和端口，例如 https://relay.example.com:9174')
   }
   return { hostname: parsed.hostname, port: parsed.port ? Number(parsed.port) : 443 }
 }

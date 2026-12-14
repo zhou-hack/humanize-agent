@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { DEFAULT_AGENT_BASE_URL } from './agent.js'
 import { IdentityStore, type DeviceIdentity } from './identity.js'
 import { RelayClient, RelayError, type RelayTask } from '../relay/client.js'
+import { validateCampus } from '../relay/campus.js'
 import { ComputerSync } from '../relay/computer_sync.js'
 import { TaskAbandoned, TaskExecutor, type TaskOutcome } from './executor.js'
 
@@ -152,7 +153,14 @@ export class Bridge {
       await this.ensurePaired()
       // 中止，或设备被撤销（已在 ensurePaired 里说明）：不再进入主循环
       if (this.signal.aborted || this.status.phase === 'stopped') return
-      await this.loop()
+      const stop = new AbortController()
+      const outgoing = this.sendQueued(AbortSignal.any([this.signal, stop.signal]))
+      try {
+        await this.loop()
+      } finally {
+        stop.abort()
+        await outgoing
+      }
     } catch (error) {
       if (this.signal.aborted) return
       throw error
@@ -176,6 +184,7 @@ export class Bridge {
         if (!(error instanceof RelayError) || error.status !== 401) throw error
         // 设备被撤销（手机上解除了绑定）：停止运行，由用户决定何时重新配对
         await this.identityStore.clearDeviceId()
+        this.computerSync.revoke(this.syncTarget)
         this.setStatus('stopped', '设备已被撤销，请重新配对')
         this.log('Relay 拒绝了这台设备（可能已在手机上解除绑定），桥接已停止。确认后重新开启即可发起新的配对。')
         return
@@ -255,10 +264,10 @@ export class Bridge {
     let previousPollAt = 0
     while (!this.signal.aborted) {
       try {
+        await this.refreshCampus()
         if (!this.poll) {
           // 暂停领取：保持心跳，避免 30 秒没有签名请求而显示离线
           await this.relay.heartbeat()
-          await this.syncComputerMessages()
           await sleep(HEARTBEAT_MS, this.signal)
           continue
         }
@@ -267,8 +276,8 @@ export class Bridge {
         failures = 0
         // 之前断开过：现在能正常领取，通信已恢复
         if (this.status.phase === 'paused') this.setStatus('online', '已连接 Relay')
-        await this.syncComputerMessages()
         if (task) {
+          await this.refreshCampus()
           await this.runTask(task)
           continue
         }
@@ -278,7 +287,8 @@ export class Bridge {
         if (this.signal.aborted) break
         failures += 1
         if (error instanceof RelayError && error.status === 401) {
-          // 设备被撤销：停止轮询
+          await this.identityStore.clearDeviceId()
+          this.computerSync.revoke(this.syncTarget)
           this.setStatus('stopped', '设备已被撤销，请重新配对')
           this.log('Relay 拒绝了这台设备的请求（401），桥接已停止。请在手机上确认设备状态后重新开启。')
           return
@@ -303,30 +313,55 @@ export class Bridge {
     if (remaining > 0) await sleep(remaining, this.signal).catch(() => undefined)
   }
 
-  /**
-   * 把电脑界面上续聊的消息同步给 Relay，手机从消息列表里读到它们。
-   * 逐条发送，每成功一条就从待同步列表里移除一条；遇到错误就停在这里，下一轮继续。
-   * 同步失败只记日志，不影响领取手机的任务。
-   */
-  private async syncComputerMessages(): Promise<void> {
-    let sent = 0
+  private campusRevision: number | undefined
+  campusStatus = ''
+
+  private async refreshCampus(): Promise<void> {
+    if (!this.relay.campusSupported || !this.identity?.deviceId) return
     try {
-      const { sessions, pending } = await this.computerSync.load()
-      for (const message of pending) {
-        const sessionId = sessions[message.contextId]
-        // 找不到对应的会话：停止在这一条，等映射写入后下一轮再同步
-        if (!sessionId) break
-        await this.relay.syncComputerMessage(sessionId, message.contextId, message.role, message.content)
-        sent += 1
+      const after = this.campusRevision ?? 0
+      const snapshot = await this.relay.campus(after)
+      validateCampus(snapshot, after)
+      if (snapshot.board !== undefined && this.campusRevision !== snapshot.revision) {
+        await this.identityStore.saveCampus(this.identity.deviceId, snapshot)
+        this.campusRevision = snapshot.revision
+        this.campusStatus = snapshot.board ? '校园看板已同步 ' + snapshot.board.cards.length + ' 张卡片' : '尚未同步校园看板'
       }
     } catch (error) {
-      if (sent === 0) this.log(`同步电脑界面的消息失败：${describe(error)}；稍后重试`)
+      if (error instanceof RelayError && error.status === 401) throw error
+      this.campusStatus = '校园看板更新失败，将重试'
+      this.campusRevision = undefined
     }
-    if (sent > 0) {
+  }
+
+  private get syncTarget(): string {
+    return this.relay.endpoint + '/' + this.identity!.deviceId
+  }
+
+  // 长轮询和上传各自等待网络，领取任务后可立即开始续租。
+  private async sendQueued(signal: AbortSignal): Promise<void> {
+    while (!signal.aborted) {
       try {
-        await this.computerSync.remove(sent)
-      } catch (error) {
-        this.log(`更新同步记录失败：${describe(error)}`)
+        const messages = this.computerSync.ready(this.syncTarget)
+        if (!messages.length) {
+          await sleep(1000, signal).catch(() => undefined)
+          continue
+        }
+        for (const m of messages) {
+          if (signal.aborted) return
+          try {
+            const receipt = m.attachment
+              ? await this.relay.shareFile(m, this.computerSync.upload(m.id, this.syncTarget))
+              : await this.relay.syncComputerMessage(m.session, m.context, m.role, m.content, m)
+            this.computerSync.acknowledge(m.id, receipt)
+          } catch (error) {
+            if (error instanceof RelayError && error.status === 401) return // 配对撤销由主循环统一处理
+            this.computerSync.failed(m, error instanceof RelayError ? error.status : undefined)
+          }
+        }
+      } catch {
+        this.log('同步队列暂不可用，稍后重试')
+        await sleep(5000, signal).catch(() => undefined)
       }
     }
   }
@@ -339,6 +374,7 @@ export class Bridge {
       agentBaseUrl: this.agentBaseUrl,
       workspaceDirectory: await this.workspaceDirectory(),
       computerSync: this.computerSync,
+      syncTarget: this.syncTarget,
       log
     }).execute(target, signal))
     let outcome: TaskOutcome

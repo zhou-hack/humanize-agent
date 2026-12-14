@@ -11,6 +11,9 @@ import {
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { AgentEvent, AgentRunOptions } from '../../agent/index.js'
+import { assertNonSensitivePath } from '../../tools/tool_calling/command_tools/readonly_paths.js'
+import { MAX_FILE_BYTES } from '../../relay/client.js'
+import { EditedFiles } from '../../relay/edited_files.js'
 import type { CliSession } from '../../cli/session.js'
 import { getConversationMessages, type Conversation, type MemoryService } from '../../memory/index.js'
 import type {
@@ -248,6 +251,58 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
       }
       if (url.pathname === '/api/state' && request.method === 'GET') {
         sendJson(response, 200, await state())
+        return
+      }
+      if (url.pathname === '/api/relay/share') {
+        const host = request.headers.host ?? ''
+        if (!/^(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(host) ||
+            (request.headers.origin && request.headers.origin !== 'http://' + host)) {
+          throw new HttpError(403, '文件分享仅允许本机页面访问')
+        }
+        const sync = options.computerSync ?? new ComputerSync()
+        const context = options.memory.currentConversationId
+        if (!context || context !== url.searchParams.get('context')) throw new HttpError(409, '当前对话已切换')
+        const generation = sync.generation(context)
+        response.setHeader('Cache-Control', 'no-store')
+        if (request.method === 'GET') {
+          const id = url.searchParams.get('id')
+          sendJson(response, 200, id ? { status: sync.delivery(id) } : { generation: generation ?? null })
+          return
+        }
+        if (request.method !== 'POST') throw new HttpError(405, '不支持该操作')
+        if (!generation || generation !== request.headers['x-enco-generation']) throw new HttpError(409, '手机绑定已变更')
+        if (options.relay) {
+          const view = await options.relay.view()
+          if (!view.paired) throw new HttpError(409, '手机已解绑')
+          if (view.phase === 'online' && !view.computerFiles) throw new HttpError(409, '当前 Relay 不支持文件交付')
+        }
+        if (request.headers['content-type'] !== 'application/octet-stream') throw new HttpError(415, '请选择文件')
+        let name: string
+        try {
+          name = decodeURIComponent(String(request.headers['x-enco-name'] ?? ''))
+          if (!name || name.length > 255 || name.trim() !== name || name.startsWith('.') ||
+              /[\\/:<>|?*"\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u.test(name) ||
+              /^(?:llm-settings|llm-profiles|relay-settings|search-settings|weixin|computer-sync)\.json$/iu.test(name)) throw new Error()
+          assertNonSensitivePath(name)
+        } catch {
+          throw new HttpError(400, '文件名不合法或文件受限')
+        }
+        const chunks: Buffer[] = []
+        let size = 0
+        for await (const chunk of request) {
+          size += chunk.length
+          if (size > MAX_FILE_BYTES) throw new HttpError(413, '文件超过 16 MiB')
+          chunks.push(chunk)
+        }
+        if (context !== options.memory.currentConversationId || active || bridgeRun || runStarting || bridgeStarting || archiving) {
+          throw new HttpError(409, '对话已切换或忙碌，请稍后再试')
+        }
+        try {
+          const id = sync.share(context, generation, name, Buffer.concat(chunks))
+          sendJson(response, 202, { id })
+        } catch {
+          throw new HttpError(409, '未能入队，请检查手机绑定与本机空间')
+        }
         return
       }
       if (url.pathname === '/api/growth/card' && request.method === 'GET') {
@@ -730,6 +785,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
             text: body.text.trim(),
             baseMessages: countMessages(),
             ...(effort !== undefined ? { effort } : {}),
+            context: options.memory.currentConversationId,
             computerSync: options.computerSync ?? new ComputerSync(),
             response,
             session,
@@ -1096,6 +1152,7 @@ interface RunAgentOptions {
   text: string
   baseMessages: number
   /** 这个对话由手机发起时，把这一轮的消息记下来，等桥接同步给 Relay。 */
+  context: string | null | undefined
   computerSync: ComputerSync
   effort?: AgentRunOptions['effort']
   response: ServerResponse
@@ -1132,8 +1189,18 @@ async function runAgent(options: RunAgentOptions): Promise<void> {
   response.on('close', () => run.subscribers.delete(response))
 
   options.publish('run_start', { runId: run.id })
+  // 这一轮里电脑改过的文件，运行结束后同步给手机，在手机上显示为产物
+  const editedFiles = new EditedFiles()
+  const workspace = session.snapshot().workspace.current_directory
+  let generation: string | undefined
+  try {
+    if (options.context) generation = options.computerSync.generation(options.context)
+  } catch {
+    process.stderr.write('无法读取手机绑定，本轮未同步。\n')
+  }
   // 主管与成员的事件都带 agentId：前端据此把成员轨迹放进各自的页签
   const onEvent = (event: AgentEvent): void => {
+    editedFiles.observe(event)
     switch (event.type) {
       case 'text_delta':
         options.publish('message_delta', { agentId: event.agentId, text: event.text })
@@ -1231,7 +1298,13 @@ async function runAgent(options: RunAgentOptions): Promise<void> {
       usage: result.usage,
       truncated: result.truncated
     })
-    await recordComputerTurn(options.computerSync, result.conversationId, options.text, result.text)
+    if (generation && result.conversationId === options.context) {
+      try {
+        options.computerSync.record(result.conversationId, generation, options.text, result.text, await editedFiles.names(workspace))
+      } catch {
+        process.stderr.write('手机绑定变更或队列写入失败，本轮未同步。\n')
+      }
+    }
   } catch (error) {
     options.publish('run_end', {
       status: run.controller.signal.aborted ? 'aborted' : 'error',
@@ -1246,25 +1319,6 @@ async function runAgent(options: RunAgentOptions): Promise<void> {
     for (const subscriber of run.subscribers) {
       if (!subscriber.writableEnded) subscriber.end()
     }
-  }
-}
-
-/**
- * 这个对话由手机发起时，记下电脑界面上这一轮的用户消息和助手回复，
- * 由桥接进程同步给 Relay；同步失败只记日志，不影响界面上的一轮对话。
- */
-async function recordComputerTurn(
-  sync: ComputerSync,
-  conversationId: string,
-  userText: string,
-  assistantText: string
-): Promise<void> {
-  try {
-    if (!await sync.sessionIdOf(conversationId)) return
-    await sync.enqueue({ contextId: conversationId, role: 'user', content: userText })
-    if (assistantText.trim()) await sync.enqueue({ contextId: conversationId, role: 'assistant', content: assistantText })
-  } catch (error) {
-    process.stderr.write(`记录电脑界面的消息失败：${error instanceof Error ? error.message : String(error)}\n`)
   }
 }
 

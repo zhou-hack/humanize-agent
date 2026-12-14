@@ -4,8 +4,8 @@ import * as https from 'node:https'
 import type { ClientRequest, IncomingMessage } from 'node:http'
 import { isIP } from 'node:net'
 
-/** Relay 的域名与端口。连接前先把域名解析成 IP，再按 IP 直连；TLS 仍按域名发送 SNI 并校验证书。 */
-export const DEFAULT_RELAY_HOST = 'my.her3.xyz'
+/** 默认 Relay 直接按 IP 连接和校验证书，自定义域名仍使用其主机名校验。 */
+export const DEFAULT_RELAY_HOST = '127.0.0.1'
 export const DEFAULT_RELAY_PORT = 9174
 export const MAX_FILE_BYTES = 16 * 1024 * 1024
 
@@ -345,8 +345,19 @@ export class RelayClient {
   }
 
   /** 设备心跳：只刷新在线状态，不续任务租约。 */
+  computerMessagesV2 = false
+  campusSupported = false
+  computerFiles = false
+
   async heartbeat(): Promise<void> {
-    await this.request({ method: 'POST', path: '/api/v1/devices/heartbeat' })
+    const response = await this.json<{ computer_messages_version?: number; campus_version?: number; computer_files_version?: number }>({ method: 'POST', path: '/api/v1/devices/heartbeat' })
+    this.computerMessagesV2 = response.computer_messages_version === 2
+    this.campusSupported = response.campus_version === 1
+    this.computerFiles = response.computer_files_version === 1
+  }
+
+  async campus(after: number): Promise<import('./campus.js').CampusSnapshot> {
+    return this.json({ method: 'GET', path: '/api/v1/campus?after=' + after, timeoutMs: 5000 })
   }
 
   /** 领取一个任务；最多等 20 秒，没有任务时返回 null。 */
@@ -417,13 +428,41 @@ export class RelayClient {
    * 把电脑界面上续聊的一条消息同步给 Relay，手机从消息列表里读取。
    * `contextId` 必须是这个会话绑定的本机对话 ID，否则 Relay 返回 409。
    */
-  async syncComputerMessage(sessionId: string, contextId: string, role: 'user' | 'assistant', content: string): Promise<void> {
-    await this.request({
+  async syncComputerMessage(sessionId: string, contextId: string, role: 'user' | 'assistant', content: string,
+    message: import('./computer_sync.js').ComputerMessage): Promise<number> {
+    const extra = this.computerMessagesV2 ? {
+      client_message_id: message.id, turn_id: message.turn,
+      ...(role === 'assistant' ? { artifacts: JSON.parse(message.artifacts) } : {})
+    } : {}
+    const response = await this.json<{ message_id: number }>({
       method: 'POST',
       path: `/api/v1/sessions/${encodeURIComponent(sessionId)}/computer-messages`,
-      body: Buffer.from(JSON.stringify({ context_id: contextId, role, content }), 'utf8'),
+      body: Buffer.from(JSON.stringify({ context_id: contextId, role, content, ...extra }), 'utf8'),
       headers: { 'Content-Type': 'application/json' }
     })
+    if (!Number.isSafeInteger(response.message_id) || response.message_id <= 0) throw new Error('消息回执无效')
+    return response.message_id
+  }
+
+  async shareFile(message: import('./computer_sync.js').ComputerMessage, file: { name: string; bytes: Buffer; sha256: string }): Promise<number> {
+    if (!this.computerFiles) throw new Error('当前 Relay 不支持会话文件')
+    if (file.bytes.length > MAX_FILE_BYTES || createHash('sha256').update(file.bytes).digest('hex') !== file.sha256) {
+      throw new RelayError(422, '本地文件快照校验失败')
+    }
+    const header = JSON.stringify({
+      client_message_id: message.id, context_id: message.context, name: file.name, sha256: file.sha256
+    })
+    const result = await this.json<{ message_id: number; sha256: string }>({
+      method: 'POST',
+      path: '/api/v1/sessions/' + encodeURIComponent(message.session) + '/computer-files',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: Buffer.concat([Buffer.from(header + '\n'), file.bytes]),
+      timeoutMs: FILE_TIMEOUT_MS
+    })
+    if (result.sha256 !== file.sha256 || !Number.isSafeInteger(result.message_id) || result.message_id <= 0) {
+      throw new Error('文件回执校验失败')
+    }
+    return result.message_id
   }
 
   private async request(options: ClientRequestOptions): Promise<RelayHttpResponse> {

@@ -14,8 +14,8 @@ export class AgentError extends Error {
 export type BridgeEvent =
   | { type: 'conversation_started'; conversation_id: string }
   | { type: 'message_delta'; agentId?: string; text: string }
-  | { type: 'tool_call'; callId: string; name: string; args: unknown }
-  | { type: 'tool_result'; callId: string; result: unknown }
+  | { type: 'tool_call'; agentId?: string; callId: string; name: string; args: unknown }
+  | { type: 'tool_result'; agentId?: string; callId: string; result: unknown }
   | { type: 'approval_request'; approvalId: string; command: string; cwd: string; risk: string; agentId?: string }
   | { type: 'question_request'; questionId: string; title?: string; questions: unknown }
   | { type: 'run_end'; status: 'done' | 'aborted' | 'error'; conversation_id: string; text: string; message?: string }
