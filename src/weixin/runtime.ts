@@ -44,6 +44,10 @@ export class WeixinRuntime {
     }
   }
 
+  async startIfBound() {
+    if (this.phase === 'ready' && !this.job) await this.action('start')
+  }
+
   get busy() { return this.replying }
 
   view() {

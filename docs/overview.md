@@ -128,7 +128,7 @@ Web UI 使用 `v-page-motion` 在切换对话、设置子页和成长档案视�
 
 Web UI 使用独立的 `#/settings/model`、`#/settings/search`、`#/settings/weixin` 和 `#/settings/relay` 子页面。模型与搜索分别保存。微信绑定二维码由浏览器本地生成，侧栏标识微信来源。切换设置页面会保留聊天草稿。
 
-`src/weixin/ilink.ts` 对接腾讯个人扫码、登录状态、消息长轮询及文字回复。`runtime.ts` 管理登录、验证码、游标、去重、重试与停止。Web UI 的 `GET /api/weixin` 仅返回界面所需状态和待扫码内容，`POST /api/weixin` 接受 login、verify、start、stop、forget 操作。登录凭证和游标只保存在已忽略的 `src/data/weixin.json`，重启后等待手动开启。
+`src/weixin/ilink.ts` 对接腾讯个人扫码、登录状态、消息长轮询及文字回复。`runtime.ts` 管理登录、验证码、游标、去重、重试与停止。Web UI 的 `GET /api/weixin` 仅返回界面所需状态和待扫码内容，`POST /api/weixin` 接受 login、verify、start、stop、forget 操作。登录凭证和游标只保存在已忽略的 `src/data/weixin.json`，后端监听成功后自动为已绑定账号启动接收。手动停止仅本次运行有效，未绑定或绑定读取失败时不会启动接收。
 
 `reply.ts` 将扫码本人私聊送入独立的 enco 对话，沿用模型和成长账本，每轮从 `CliSession.workspaceAccess()` 取得网页当前目录对应的文件、命令工具、权限说明和共享写锁。执行前持久化消息去重标记，避免重试导致重复写入。微信来源不参与网页默认会话选择。网页接手续聊、归档或删除后，下一次微信消息另开一条。协议参考[腾讯文档](https://github.com/Tencent/openclaw-weixin/blob/main/docs/protocol_zh_CN.md)。
 

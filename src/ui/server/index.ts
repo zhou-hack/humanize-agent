@@ -109,6 +109,8 @@ async function main(): Promise<void> {
       runtime?.server.once('error', reject)
       runtime?.server.listen(PORT, HOST, () => resolveListen())
     })
+    // 工作区就绪且端口监听成功后再收消息，避免重复启动的进程抢收。
+    await weixin.startIfBound()
     process.stdout.write(`Humanize Agent UI：http://${HOST}:${PORT}\n`)
 
     let closing = false
