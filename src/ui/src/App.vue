@@ -6,6 +6,7 @@ import ChatPane from './components/ChatPane.vue'
 import TraceDrawer from './components/TraceDrawer.vue'
 import SearchModal from './components/SearchModal.vue'
 import SettingsPage from './components/SettingsPage.vue'
+import WeixinApproval from './components/WeixinApproval.vue'
 import ToastMessage from './components/ToastMessage.vue'
 import { useAgentRun } from './composables/useAgentRun'
 import { replayAgents, replayChannel } from './teamReplay'
@@ -505,5 +506,10 @@ async function handleHistoryAction(conversation, action) {
     @saved="onSettingsSaved"
     @notice="showToast"
     @relay-changed="onRelayChanged" />
+  <WeixinApproval
+    v-if="history.weixinApprovalId.value"
+    :key="history.weixinApprovalId.value"
+    :id="history.weixinApprovalId.value"
+    @done="history.load()" />
   <ToastMessage :text="toastText" />
 </template>

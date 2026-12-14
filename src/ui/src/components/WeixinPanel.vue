@@ -1,9 +1,11 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import qrcode from 'qrcode-generator'
-import { getJson, postJson } from '../api'
+import { getJson, getState, postJson } from '../api'
 
 const state = ref(null)
+const workspace = ref('')
+const permission = ref('')
 const error = ref('')
 const busy = ref(false)
 const pin = ref('')
@@ -35,10 +37,15 @@ async function refresh(action) {
   clearTimeout(timer)
   if (action) busy.value = true
   try {
-    const next = action
-      ? await postJson('/api/weixin', { action, code: action === 'verify' ? pin.value : undefined })
-      : await getJson('/api/weixin')
+    const [next, web] = await Promise.all([
+      action ? postJson('/api/weixin', { action, code: action === 'verify' ? pin.value : undefined }) : getJson('/api/weixin'),
+      getState().catch(() => null)
+    ])
     if (id !== sequence) return
+    if (web) {
+      workspace.value = web.workspace.current_directory
+      permission.value = web.permission
+    }
     state.value = next
     error.value = ''
     if (next.phase !== 'verify') pin.value = ''
@@ -103,7 +110,8 @@ onBeforeUnmount(() => { ++sequence; clearTimeout(timer) })
   </section>
   <dl class="wx-notes">
     <div><dt>消息范围</dt><dd>仅接收本人私聊文字，使用独立对话，可查询和更新成长档案。</dd></div>
-    <div><dt>本机权限</dt><dd>微信端无法操作工作区文件或运行命令。消息会交给当前模型处理。</dd></div>
+    <div><dt>当前目录</dt><dd>{{ workspace || '读取工作区中…' }}</dd></div>
+    <div><dt>本机权限</dt><dd>跟随网页{{ permission === 'approval' ? '「审批」' : '「工作区」' }}模式，可直接读写文件、运行命令。{{ permission === 'approval' ? '需要批准的命令会在电脑网页上显示。' : '未通过自动审核的命令会被拒绝。' }}</dd></div>
     <div><dt>运行方式</dt><dd>保持电脑上的 enco 服务运行。重启服务后需重新开启接收。</dd></div>
   </dl>
 </template>
