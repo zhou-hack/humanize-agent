@@ -23,7 +23,8 @@ export function weixinReply({ memory, llm, workspaceAccess, contextTokens, getAp
     ...createWebSearchTools({ getApiKey, getProxy }),
     ...createWebFetchTools({ getProxy })
   ]
-  return async (text: string, previous: string | undefined, signal: AbortSignal, sendAttachment?: SendAttachment, images?: LlmImageBlock[]) => {
+  return async (text: string, previous: string | undefined, signal: AbortSignal, sendAttachment?: SendAttachment,
+    images?: LlmImageBlock[], modelNote?: string) => {
     await memory.initialize()
     signal.throwIfAborted()
     const workspace = workspaceAccess()
@@ -60,6 +61,6 @@ export function weixinReply({ memory, llm, workspaceAccess, contextTokens, getAp
         }
       }
     })
-    return agent.run({ text, signal, images })
+    return agent.run({ text, signal, images, modelNote })
   }
 }
