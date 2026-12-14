@@ -20,6 +20,8 @@
     "ui:api": "npm run build && node dist/ui/server/index.js",
     "ui:hot": "npm run ui:build && node dist/ui/server/index.js --weixin-hot",
     "ui:dev": "npm --prefix src/ui run dev",
+    "desktop:build": "npm run ui:build && node scripts/desktop.mjs",
+    "desktop": "npm run ui:build && node scripts/desktop.mjs --start",
     "bridge": "npm run build && node dist/bridge/index.js"
   },
   "dependencies": {

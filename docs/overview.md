@@ -353,3 +353,9 @@ TAVILY_API_KEY=                  # 可选；配置后注册 web_search
 - Anthropic 适配器：[src/llm/anthropic/README.md](../src/llm/anthropic/README.md)
 
 桌面托管模式由父进程通过标准输入控制退出，运行任务时拒绝普通退出请求。它只在本机已配对且存在开关文件 `src/data/tray-relay.enabled` 时恢复手机桥接。首次在托管模式下从网页开启手机转交会记住选择，主动关闭或解绑会取消恢复。网络尚未就绪时每分钟重试启动，普通网页命令不自动启动桥接。
+
+### Windows 桌面宿主
+
+`npm.cmd run desktop:build` 构建网页和后端，再由 `scripts/desktop.mjs` 使用本机 .NET Framework 编译 `desktop/windows/Tray.cs`，生成 `build/Enco.exe`、图标和 Node 路径文件。`npm.cmd run desktop` 还会启动托盘。更新程序前先退出托盘。
+
+宿主在当前登录会话中单实例运行，通过标准流管理自己的 Node 子进程。服务仍只监听本机。服务异常退出后分别等待 2、4、8 秒重启，连续失败则暂停，稳定运行一分钟后重置计数。端口占用时不接管其他进程。右键登录自启只操作当前用户的启动项。宿主日志为 `logs/desktop.log`，达到 1 MiB 后保留一份旧日志，不记录对话、模型输出和配对码。
