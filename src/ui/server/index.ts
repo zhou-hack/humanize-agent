@@ -63,7 +63,7 @@ async function main(): Promise<void> {
       contextTokens: () => profiles.contextTokens(),
       getApiKey: () => searchConfig.getTavilyKey(),
       getProxy: () => searchConfig.getProxy()
-    }))
+    }), undefined, undefined, () => runtime!.workspaceAccess().directory)
     await weixin.initialize()
     const commandJudge = createLlmCommandJudge({ llm })
     // 手机转交的桥接在本进程内运行，由界面上的开关控制；任务在当前会话的工作区里执行

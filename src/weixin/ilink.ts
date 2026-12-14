@@ -1,6 +1,7 @@
-import { randomBytes } from 'node:crypto'
+import { createCipheriv, createHash, randomBytes } from 'node:crypto'
 
 const BASE = 'https://ilinkai.weixin.qq.com'
+const CDN_UPLOAD = 'https://novac2c.cdn.weixin.qq.com/c2c/upload'
 const VERSION = '3.0.0/enco-0.1.0'
 
 export interface Account {
@@ -92,11 +93,49 @@ export class ILinkClient {
   }
 
   send(account: Account, context: string, id: string, text: string, signal: AbortSignal) {
+    return this.sendItem(account, context, id, { type: 1, text_item: { text } }, signal)
+  }
+
+  async sendFile(account: Account, context: string, id: string, name: string, bytes: Buffer, signal: AbortSignal) {
+    const key = randomBytes(16)
+    const filekey = randomBytes(16).toString('hex')
+    const cipher = createCipheriv('aes-128-ecb', key, null)
+    const encrypted = Buffer.concat([cipher.update(bytes), cipher.final()])
+    const upload = await this.call<{ upload_full_url?: string; upload_param?: string }>(
+      account.base, 'getuploadurl', signal, 15000, {
+        filekey, media_type: 3, to_user_id: account.user, rawsize: bytes.length,
+        rawfilemd5: createHash('md5').update(bytes).digest('hex'), filesize: encrypted.length,
+        no_need_thumb: true, aeskey: key.toString('hex')
+      }, account.token)
+    const full = upload.upload_full_url?.trim()
+    if (!full && !upload.upload_param) throw new Error('微信未返回文件上传地址')
+    const url = new URL(full || CDN_UPLOAD)
+    if (url.protocol !== 'https:' || url.port || url.username || url.password ||
+        !url.hostname.endsWith('.weixin.qq.com')) throw new Error('微信文件上传地址无效')
+    if (!full) {
+      url.searchParams.set('encrypted_query_param', upload.upload_param!)
+      url.searchParams.set('filekey', filekey)
+    }
+    const response = await this.request(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/octet-stream' },
+      body: encrypted, redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(60000)])
+    })
+    const download = response.headers.get('x-encrypted-param')?.trim()
+    if (response.status !== 200 || !download) throw new Error('微信文件上传失败')
+    await this.sendItem(account, context, id, {
+      type: 4, file_item: {
+        file_name: name, len: String(bytes.length),
+        media: { encrypt_query_param: download, aes_key: Buffer.from(key.toString('hex')).toString('base64'), encrypt_type: 1 }
+      }
+    }, signal)
+  }
+
+  private sendItem(account: Account, context: string, id: string, item: Record<string, unknown>, signal: AbortSignal) {
     return this.call(account.base, 'sendmessage', signal, 15000, {
       msg: {
         from_user_id: '', to_user_id: account.user, client_id: id,
         message_type: 2, message_state: 2, context_token: context,
-        item_list: [{ type: 1, text_item: { text } }]
+        item_list: [item]
       }
     }, account.token)
   }

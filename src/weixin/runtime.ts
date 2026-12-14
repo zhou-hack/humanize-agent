@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { ILinkClient, LoginExpired, weixinOrigin, type Account, type Message } from './ilink.js'
+import { parseFileRequest, sendRequestedFile } from './send_file.js'
 
 type Phase = 'idle' | 'loading' | 'wait' | 'scanned' | 'verify' | 'expired' | 'ready'
   | 'connecting' | 'online' | 'retry' | 'error'
@@ -29,7 +30,8 @@ export class WeixinRuntime {
   constructor(
     private readonly reply: Reply,
     private readonly file = resolve('src/data/weixin.json'),
-    private readonly client = new ILinkClient()
+    private readonly client = new ILinkClient(),
+    private readonly attachmentDirectory?: () => string
   ) {}
 
   async initialize() {
@@ -217,10 +219,22 @@ export class WeixinRuntime {
       account.seen = [...account.seen.slice(-99), key]
       await this.save(account)
       signal.throwIfAborted()
-      const result = await this.reply(text, account.conversation, signal)
-      account.conversation = result.conversationId
-      await this.save(account)
-      const chunks = Array.from(result.text.trim() || '这一轮没有生成文字回复，请再试一次。')
+      const context = msg.context_token
+      const file = parseFileRequest(text)
+      let answer: string
+      if (file !== undefined) {
+        answer = this.attachmentDirectory
+          ? await sendRequestedFile(file, this.attachmentDirectory, signal, async (name, bytes) => {
+            await this.client.sendFile(account, context, 'enco-' + randomUUID(), name, bytes, signal)
+          })
+          : '当前连接不能发送微信附件。'
+      } else {
+        const result = await this.reply(text, account.conversation, signal)
+        account.conversation = result.conversationId
+        await this.save(account)
+        answer = result.text
+      }
+      const chunks = Array.from(answer.trim() || '这一轮没有生成文字回复，请再试一次。')
       for (let offset = 0; offset < chunks.length; offset += 1500) {
         const part = chunks.slice(offset, offset + 1500).join('')
         const id = 'enco-' + randomUUID()
