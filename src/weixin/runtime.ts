@@ -14,9 +14,7 @@ interface Binding extends Account {
   conversation?: string
 }
 
-export interface MessageOrder { current: string; previous?: string }
-
-type Reply = (text: string, conversation: string | undefined, signal: AbortSignal, sendAttachment?: SendAttachment, order?: MessageOrder) =>
+type Reply = (text: string, conversation: string | undefined, signal: AbortSignal, sendAttachment?: SendAttachment) =>
   Promise<{ text: string; conversationId: string }>
 
 export class WeixinRuntime {
@@ -232,8 +230,7 @@ export class WeixinRuntime {
           ? await sendRequestedFile(file, this.attachmentDirectory, signal, sendAttachment)
           : '当前连接不能发送微信附件。'
       } else {
-        const result = await this.reply(text, account.conversation, signal, this.attachmentDirectory ? sendAttachment : undefined,
-          { current: key, previous: account.seen.at(-2) })
+        const result = await this.reply(text, account.conversation, signal, this.attachmentDirectory ? sendAttachment : undefined)
         account.conversation = result.conversationId
         await this.save(account)
         answer = result.text

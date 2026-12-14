@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { posix } from 'node:path'
@@ -15,7 +14,7 @@ export function parseFileRequest(text: string): string | undefined {
 }
 
 export async function sendRequestedFile(
-  input: string, directory: () => string, signal: AbortSignal, send?: SendAttachment, expectedHash?: string
+  input: string, directory: () => string, signal: AbortSignal, send?: SendAttachment
 ): Promise<string> {
   if (!input) return '用法：/发文件 工作区相对路径，例如 /发文件 123.txt'
   if (!send) return '当前连接不能发送微信附件。'
@@ -46,9 +45,6 @@ export async function sendRequestedFile(
       }
       signal.throwIfAborted()
       const contents = bytes.subarray(0, length)
-      if (expectedHash && createHash('sha256').update(contents).digest('hex') !== expectedHash) {
-        return '本轮生成的文件内容已变化，请明确指定要发送的文件路径。'
-      }
       const name = posix.basename(file.relativePath)
       await send(name, contents)
       return '已发送附件：' + name
