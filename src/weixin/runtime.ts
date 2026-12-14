@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { ILinkClient, LoginExpired, weixinOrigin, type Account, type Message } from './ilink.js'
-import { parseFileRequest, sendRequestedFile } from './send_file.js'
+import { parseFileRequest, sendRequestedFile, type SendAttachment } from './send_file.js'
 
 type Phase = 'idle' | 'loading' | 'wait' | 'scanned' | 'verify' | 'expired' | 'ready'
   | 'connecting' | 'online' | 'retry' | 'error'
@@ -14,7 +14,7 @@ interface Binding extends Account {
   conversation?: string
 }
 
-type Reply = (text: string, conversation: string | undefined, signal: AbortSignal) =>
+type Reply = (text: string, conversation: string | undefined, signal: AbortSignal, sendAttachment?: SendAttachment) =>
   Promise<{ text: string; conversationId: string }>
 
 export class WeixinRuntime {
@@ -221,15 +221,16 @@ export class WeixinRuntime {
       signal.throwIfAborted()
       const context = msg.context_token
       const file = parseFileRequest(text)
+      const sendAttachment: SendAttachment = async (name, bytes) => {
+        await this.client.sendFile(account, context, 'enco-' + randomUUID(), name, bytes, signal)
+      }
       let answer: string
       if (file !== undefined) {
         answer = this.attachmentDirectory
-          ? await sendRequestedFile(file, this.attachmentDirectory, signal, async (name, bytes) => {
-            await this.client.sendFile(account, context, 'enco-' + randomUUID(), name, bytes, signal)
-          })
+          ? await sendRequestedFile(file, this.attachmentDirectory, signal, sendAttachment)
           : '当前连接不能发送微信附件。'
       } else {
-        const result = await this.reply(text, account.conversation, signal)
+        const result = await this.reply(text, account.conversation, signal, this.attachmentDirectory ? sendAttachment : undefined)
         account.conversation = result.conversationId
         await this.save(account)
         answer = result.text
