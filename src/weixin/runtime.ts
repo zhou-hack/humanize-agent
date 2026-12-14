@@ -209,8 +209,13 @@ export class WeixinRuntime {
     this.detail = ''
     this.replying = true
     try {
+      // 工作区操作可能已经产生副作用。先记录消息，避免停机或回复发送失败后重复执行。
+      account.seen = [...account.seen.slice(-99), key]
+      await this.save(account)
+      signal.throwIfAborted()
       const result = await this.reply(text, account.conversation, signal)
       account.conversation = result.conversationId
+      await this.save(account)
       const chunks = Array.from(result.text.trim() || '这一轮没有生成文字回复，请再试一次。')
       for (let offset = 0; offset < chunks.length; offset += 1500) {
         const part = chunks.slice(offset, offset + 1500).join('')
@@ -233,7 +238,5 @@ export class WeixinRuntime {
     } finally {
       this.replying = false
     }
-    account.seen = [...account.seen.slice(-99), key]
-    await this.save(account)
   }
 }

@@ -85,8 +85,8 @@ export async function createCliSession(options: CliSessionOptions): Promise<CliS
     await mkdir(defaultDirectory, { recursive: true })
     const workspace = await createWorkspaceManager({ defaultDirectory })
     // 默认单 Agent；多 Agent 模式要显式进入
-    const { agent, team } = await buildAgent(workspace, 'workspace', options, builtin, false)
-    return new CliSession(defaultDirectory, workspace, 'workspace', agent, team, options, builtin)
+    const built = await buildAgent(workspace, 'workspace', options, builtin, false)
+    return new CliSession(defaultDirectory, workspace, 'workspace', built, options, builtin)
   } catch (error) {
     await builtin.close()
     throw error
@@ -105,14 +105,18 @@ export class CliSession {
     private readonly defaultDirectory: string,
     private workspace: WorkspaceManager,
     private permission: CliPermission,
-    private agent: Agent,
-    private team: TeamHost | undefined,
+    private built: BuiltAgent,
     private readonly options: CliSessionOptions,
     private readonly builtin: LoadedBuiltin
   ) {}
 
+  /** 其他入口每轮取得同一批工具、权限说明和写锁，保留自己的对话上下文。 */
+  workspaceAccess() {
+    return this.built.access
+  }
+
   resetContext(): void {
-    this.agent.resetContext()
+    this.built.agent.resetContext()
   }
 
   snapshot(): CliSnapshot {
@@ -129,14 +133,14 @@ export class CliSession {
       const notice = this.pendingPermissionNotice
       this.pendingPermissionNotice = undefined
       const text = notice ? `${notice}\n\n${options.text}` : options.text
-      if (!this.team) return this.agent.run({ ...options, text })
+      if (!this.built.team) return this.built.agent.run({ ...options, text })
 
       // 成员事件与主管事件走同一个回调；主管结束后中止仍在运行的成员
       const onEvent = (event: Parameters<NonNullable<AgentRunOptions['onEvent']>>[0]): void => {
         options.onEvent?.(event)
       }
-      const team = this.team.begin(text, onEvent)
-      return this.agent.run({ ...options, text, onEvent }).finally(() => team.finish(options.signal))
+      const team = this.built.team.begin(text, onEvent)
+      return this.built.agent.run({ ...options, text, onEvent }).finally(() => team.finish(options.signal))
     })
   }
 
@@ -146,10 +150,9 @@ export class CliSession {
       const target = resolve(this.workspace.getSnapshot().current_directory, directory)
       const candidate = await createWorkspaceManager({ defaultDirectory: this.defaultDirectory })
       await candidate.selectDirectory(target)
-      const { agent, team } = await buildAgent(candidate, this.permission, this.options, this.builtin, this.teamMode)
+      const built = await buildAgent(candidate, this.permission, this.options, this.builtin, this.teamMode)
       this.workspace = candidate
-      this.agent = agent
-      this.team = team
+      this.built = built
       return this.snapshot()
     })
   }
@@ -164,11 +167,10 @@ export class CliSession {
       const previous = this.permission
       const candidate = await createWorkspaceManager({ defaultDirectory: this.defaultDirectory })
       await candidate.selectDirectory(this.workspace.getSnapshot().current_directory)
-      const { agent, team } = await buildAgent(candidate, next, this.options, this.builtin, this.teamMode)
+      const built = await buildAgent(candidate, next, this.options, this.builtin, this.teamMode)
       this.workspace = candidate
       this.permission = next
-      this.agent = agent
-      this.team = team
+      this.built = built
       if (previous !== next) {
         this.pendingPermissionNotice = renderPrompt('session/permission-notice', { previous, next })
       }
@@ -181,15 +183,15 @@ export class CliSession {
    * 不走会话的串行队列：任务运行期间队列被占着，消息要等任务结束才发出去就失去了插话的意义。
    */
   postTeamMessage(content: string): { roles: string[] } {
-    if (!this.team || !this.teamMode) throw new Error('当前不在多 Agent 模式')
-    const { roles } = this.team.postUserMessage(content)
+    if (!this.built.team || !this.teamMode) throw new Error('当前不在多 Agent 模式')
+    const { roles } = this.built.team.postUserMessage(content)
     return { roles }
   }
 
   /** 频道状态：当前成员与消息，供界面展示与 @ 候选。 */
   teamChannel(): TeamChannelState {
-    if (!this.team || !this.teamMode) return { active: false, roles: [], messages: [] }
-    return this.team.channel()
+    if (!this.built.team || !this.teamMode) return { active: false, roles: [], messages: [] }
+    return this.built.team.channel()
   }
 
   /** 一个会话下的团队运行回放：成员、轨迹、评价与频道消息。与当前是否在多 Agent 模式无关。 */
@@ -209,11 +211,10 @@ export class CliSession {
 
       const candidate = await createWorkspaceManager({ defaultDirectory: this.defaultDirectory })
       await candidate.selectDirectory(this.workspace.getSnapshot().current_directory)
-      const { agent, team } = await buildAgent(candidate, this.permission, this.options, this.builtin, next)
+      const built = await buildAgent(candidate, this.permission, this.options, this.builtin, next)
       this.workspace = candidate
       this.teamMode = next
-      this.agent = agent
-      this.team = team
+      this.built = built
       return this.snapshot()
     })
   }
@@ -237,6 +238,12 @@ export class CliSession {
 }
 
 interface BuiltAgent {
+  access: {
+    directory: string
+    tools: Awaited<ReturnType<WorkspaceManager['createTools']>>
+    system: string
+    writeLock: WriteLock
+  }
   agent: Agent
   team: TeamHost | undefined
 }
@@ -251,13 +258,14 @@ async function buildAgent(
   const builtinTools = permission === 'workspace'
     ? builtin.tools.filter((tool) => tool.effect === 'read')
     : builtin.tools
+  const workspaceTools = await workspace.createTools({
+    mode: permission,
+    requestApproval: options.requestApproval,
+    commandJudge: options.commandJudge
+  })
   // 成员从同一组工具里按名字挑子集：权限、审批与命令审核都与会话一致
   const baseTools = [
-    ...await workspace.createTools({
-      mode: permission,
-      requestApproval: options.requestApproval,
-      commandJudge: options.commandJudge
-    }),
+    ...workspaceTools,
     ...(options.memory.growth ? [options.memory.growth.tool()] : []),
     ...createMemoryTools({ store: options.memory.store, core: options.memory.core }),
     ...(options.askUser ? createAskUserTools({ requestAnswer: options.askUser }) : []),
@@ -328,5 +336,8 @@ async function buildAgent(
     ...(options.contextTokens ? { contextTokens: options.contextTokens } : {}),
     system
   })
-  return { agent, team }
+  return {
+    agent, team,
+    access: { directory: currentDirectory, tools: workspaceTools, system: workspaceContext, writeLock }
+  }
 }

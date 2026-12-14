@@ -59,6 +59,7 @@ async function main(): Promise<void> {
     const memoryService = memory
     const weixin = new WeixinRuntime(weixinReply({
       memory, llm,
+      workspaceAccess: () => runtime!.workspaceAccess(),
       contextTokens: () => profiles.contextTokens(),
       getApiKey: () => searchConfig.getTavilyKey(),
       getProxy: () => searchConfig.getProxy()
