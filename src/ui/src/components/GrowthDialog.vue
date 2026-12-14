@@ -117,7 +117,7 @@ function polygon(ratio) {
       <button v-for="(label, key) in pages" :key="key" :aria-pressed="page === key"
         :disabled="editing !== null" @click="switchPage(key)">{{ label }}</button>
     </nav>
-    <div class="growth-scroll">
+    <div v-page-motion="page" class="growth-scroll">
       <GrowthActions :section="page" :show-tools="editing === null && records.length > 0" @draft="emit('draft', $event)" />
       <GrowthSetup v-if="empty"
         v-show="page === 'records'" @saved="refresh" @skip="emit('close')" />

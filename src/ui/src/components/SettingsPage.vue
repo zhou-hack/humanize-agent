@@ -393,7 +393,7 @@ const testDraft = () => testProfile({
       </nav>
     </aside>
     <main>
-      <div class="settings-content">
+      <div v-page-motion="tab" class="settings-content">
         <p class="settings-kicker">设置</p>
         <h1 ref="heading" tabindex="-1">{{ sections.find(item => item.id === tab)?.title }}</h1>
         <form v-if="tab === 'model'" class="settings-card" @submit.prevent="save">

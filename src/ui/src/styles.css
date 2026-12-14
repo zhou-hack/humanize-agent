@@ -194,6 +194,19 @@ pre{margin:0}
 .chips button:hover{background:var(--card);color:var(--text);border-color:var(--line2)}
 @keyframes rise-in{from{opacity:0;transform:translateY(8px)}}
 
+/* 整页前进与返回方向相反，子页面只移动内容区。 */
+#app{overflow:clip}
+.app{--page-from:translateX(-14px)}
+.app .scroll{--page-from:translateY(8px)}
+.settings-content{--page-from:translateY(10px)}
+@media (prefers-reduced-motion:no-preference){
+  .settings-page{animation:settings-in .25s var(--ease-out)}
+  .growth[open],.stage>.scroll{animation:rise-in .22s var(--ease-out)}
+  .growth[open]::backdrop{animation:backdrop-in .18s ease-out}
+}
+@keyframes settings-in{from{opacity:.35;transform:translateX(16px)}}
+@keyframes backdrop-in{from{opacity:0}}
+
 /* ---------- 输入框 ---------- */
 .box{width:min(700px,100%);background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px 16px 12px;box-shadow:var(--shadow);transition:border-color .2s}
 .box{position:relative}

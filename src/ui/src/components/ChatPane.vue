@@ -183,7 +183,7 @@ defineExpose({
       </button>
     </header>
 
-    <div v-if="view !== 'home'" ref="scroller" class="scroll">
+    <div v-if="view !== 'home'" ref="scroller" v-page-motion="composer.historyId || 'live'" class="scroll">
       <div class="thread" :class="{ 'thread-group': team }">
         <div v-if="view === 'history' && historyError" class="side-err">
           <span>{{ historyError }}</span>

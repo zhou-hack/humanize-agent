@@ -402,6 +402,7 @@ async function handleHistoryAction(conversation, action) {
 <template>
   <div
     v-show="!settingsOpen"
+    v-page-motion="!settingsOpen"
     class="app"
     :data-side="sideClosed ? 'closed' : 'open'"
     :data-trace="traceOpen && traceShown ? 'open' : 'closed'">

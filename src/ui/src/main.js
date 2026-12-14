@@ -8,5 +8,6 @@ import '@fontsource/noto-serif-sc/400.css'
 import '@fontsource/noto-serif-sc/500.css'
 import App from './App.vue'
 import './styles.css'
+import { pageMotion } from './pageMotion'
 
-createApp(App).mount('#app')
+createApp(App).directive('page-motion', pageMotion).mount('#app')
