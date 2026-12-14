@@ -3,6 +3,7 @@ import type { MemoryStore } from '../memory/store.js'
 import type { ToolDefinition } from '../tools/tool_calling/types.js'
 import { extract, kinds } from './extract.js'
 import { GrowthStore, type GrowthQuery } from './store.js'
+import { growthReview, type Period } from './review.js'
 
 export class GrowthService {
   readonly store: GrowthStore
@@ -15,6 +16,10 @@ export class GrowthService {
 
   async preview(text: string) {
     return extract(this.llm, text, Date.now(), true)
+  }
+
+  review(period: Period, date = new Date()) {
+    return growthReview(this.store.db, period, date)
   }
 
   enqueue(messageId: number): void {

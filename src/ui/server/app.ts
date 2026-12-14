@@ -252,7 +252,13 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
         const growth = options.memory.growth
         if (!growth) throw new HttpError(503, '成长账本未启用')
         const offset = integerParam(url, 'offset', 0, 0, Number.MAX_SAFE_INTEGER)
-        sendJson(response, 200, growth.store.query({ offset }))
+        const result = growth.store.query({ offset })
+        if (offset === 0 && url.searchParams.get('reviews') === '1') {
+          const now = new Date()
+          sendJson(response, 200, { ...result, reviews: { week: growth.review('week', now), term: growth.review('term', now) } })
+        } else {
+          sendJson(response, 200, result)
+        }
         return
       }
       if (url.pathname === '/api/growth/initialize' && request.method === 'POST') {
