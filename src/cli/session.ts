@@ -110,7 +110,7 @@ export class CliSession {
     private readonly builtin: LoadedBuiltin
   ) {}
 
-  /** 其他入口每轮取得同一批工具、权限说明和写锁，保留自己的对话上下文。 */
+  /** 其他入口只获得工作区模式工具，不继承网页的审批权限。 */
   workspaceAccess() {
     return this.built.access
   }
@@ -258,14 +258,15 @@ async function buildAgent(
   const builtinTools = permission === 'workspace'
     ? builtin.tools.filter((tool) => tool.effect === 'read')
     : builtin.tools
-  const workspaceTools = await workspace.createTools({
-    mode: permission,
+  const workspaceTools = await workspace.createTools({ mode: 'workspace', commandJudge: options.commandJudge })
+  const sessionTools = permission === 'workspace' ? workspaceTools : await workspace.createTools({
+    mode: 'approval',
     requestApproval: options.requestApproval,
     commandJudge: options.commandJudge
   })
   // 成员从同一组工具里按名字挑子集：权限、审批与命令审核都与会话一致
   const baseTools = [
-    ...workspaceTools,
+    ...sessionTools,
     ...(options.memory.growth ? [options.memory.growth.tool()] : []),
     ...createMemoryTools({ store: options.memory.store, core: options.memory.core }),
     ...(options.askUser ? createAskUserTools({ requestAnswer: options.askUser }) : []),
@@ -283,14 +284,14 @@ async function buildAgent(
   const registry = new ToolRegistry(baseTools)
   const writeLock = new WriteLock()
   const currentDirectory = workspace.getSnapshot().current_directory
-  const permissionContext = permission === 'workspace'
-    ? options.commandJudge
-      ? renderPrompt('init/permission-workspace-judge')
-      : renderPrompt('init/permission-workspace')
-    : options.commandJudge
-      ? renderPrompt('init/permission-approval-judge')
-      : renderPrompt('init/permission-approval')
-  const workspaceContext = renderPrompt('init/workspace', { currentDirectory, permissionContext })
+  const workspaceContext = renderPrompt('init/workspace', {
+    currentDirectory,
+    permissionContext: renderPrompt(options.commandJudge ? 'init/permission-workspace-judge' : 'init/permission-workspace')
+  })
+  const sessionContext = permission === 'workspace' ? workspaceContext : renderPrompt('init/workspace', {
+    currentDirectory,
+    permissionContext: renderPrompt(options.commandJudge ? 'init/permission-approval-judge' : 'init/permission-approval')
+  })
   // 只有进入多 Agent 模式后，主管才有团队工具、团队提示和主管预算
   const teamProvider = teamMode ? options.team : undefined
   const leadLimits = teamProvider ? LEAD_TOOL_LIMITS : { maxRounds: MAX_TOOL_ROUNDS, maxCalls: MAX_TOOL_CALLS }
@@ -304,7 +305,7 @@ async function buildAgent(
   )
   const answerGuide = renderPrompt('init/answer-guide')
   const system = [
-    options.system, builtin.system, toolUseGuide, answerGuide, requirementGuide, workspaceContext
+    options.system, builtin.system, toolUseGuide, answerGuide, requirementGuide, sessionContext
   ]
     .filter((part): part is string => Boolean(part?.trim()))
     .join('\n')
@@ -315,7 +316,7 @@ async function buildAgent(
       workerTools: baseTools,
       writeLock,
       team: teamProvider,
-      workerSystem: [builtin.system, workspaceContext]
+      workerSystem: [builtin.system, sessionContext]
         .filter((part): part is string => Boolean(part?.trim()))
         .join('\n')
     })

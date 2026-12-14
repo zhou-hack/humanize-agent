@@ -38,7 +38,7 @@ export function weixinReply({ memory, llm, workspaceAccess, contextTokens, getAp
       system: [
         renderPrompt('init/default-system', { platform: process.platform }),
         workspace.system,
-        '你正在微信私聊中回复本人。使用简短纯文本，需要澄清时直接提问。以本轮工作区和工具为准，不能把旧目录的文件当成当前文件。命令需要人工批准时由电脑网页处理。不要把个人信息、文件内容或凭证发送给搜索引擎。'
+        '你正在微信私聊中回复本人。使用简短纯文本，需要澄清时直接提问。以本轮工作区和工具为准，不能把旧目录的文件当成当前文件。微信固定使用工作区模式，不支持人工审批。命令被拒绝时说明原因，不要请求切换权限。不要把个人信息、文件内容或凭证发送给搜索引擎。'
       ].join('\n'),
       memory: {
         store, growth,

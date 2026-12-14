@@ -30,7 +30,6 @@ import { RelayRuntimeError } from './relay_runtime.js'
 import type { RelayRuntime } from './relay_runtime.js'
 import type { RelaySettings } from './relay_settings.js'
 import type { WeixinRuntime } from '../../weixin/runtime.js'
-import { WeixinApproval } from '../../weixin/approval.js'
 import { FolderDialogUnavailableError, pickFolder } from './folder_dialog.js'
 
 const DEFAULT_STATIC_ROOT = fileURLToPath(new URL('../web/', import.meta.url))
@@ -117,7 +116,6 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
   let archiving = false
   let pickingDirectory = false
   let probingLlm = false
-  const weixinApproval = new WeixinApproval()
   const pendingApprovals = new Map<string, (approved: boolean) => void>()
   const pendingQuestions = new Map<string, {
     questions: AskUserQuestion[]
@@ -136,9 +134,6 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
     pendingQuestions.clear()
   }
   const requestApproval: CommandApprovalHandler = (request: CommandApprovalRequest, context) => {
-    if (context.agentId === 'weixin') {
-      return options.weixin?.busy ? weixinApproval.wait(request, context.signal) : false
-    }
     // 桥接通道（手机发来的任务）在运行：互动请求写回桥接，由桥接转发到手机
     const bridged = bridgeRun
     if (bridged) {
@@ -226,17 +221,11 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
           throw new HttpError(403, '微信设置仅允许本机访问')
         }
         if (request.method === 'GET') {
-          sendJson(response, 200, { ...options.weixin.view(), approval: weixinApproval.current })
+          sendJson(response, 200, options.weixin.view())
           return
         }
         if (request.method === 'POST') {
-          const { action, code, id, approved } = await readJson(request)
-          if (action === 'decide') {
-            if (typeof id !== 'string' || typeof approved !== 'boolean') throw new HttpError(400, '审批参数无效')
-            if (!weixinApproval.decide(id, approved)) throw new HttpError(404, '微信审批已失效或已处理')
-            sendJson(response, 200, { ok: true })
-            return
-          }
+          const { action, code } = await readJson(request)
           if (action === 'start' && options.llmProfiles && !options.llmProfiles.leadView().configured) {
             throw new HttpError(409, '请先在模型设置中配置模型')
           }
@@ -339,7 +328,6 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
         const last = conversations.at(-1)
         sendJson(response, 200, {
           conversations: conversations.map(historyConversation),
-          weixin_approval_id: weixinApproval.current?.id,
           has_more: hasMore,
           next_before: hasMore && last
             ? { last_message_at: last.lastMessageAt, id: last.id }

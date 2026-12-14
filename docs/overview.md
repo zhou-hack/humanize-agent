@@ -116,8 +116,6 @@ src/
 
 ### 微信 iLink Bot
 
-微信设置从 `/api/state` 读取工作目录和权限。网页打开任何页面时，侧栏轮询都能发现待处理的微信命令，`WeixinApproval.vue` 按编号读取并弹出确认框。刷新页面可重新显示有效请求，按 Esc 拒绝。
-
 网页复用侧栏每秒一次的历史列表轮询，检测到当前微信对话的 `last_message_at` 更新时，从已读取的原始消息偏移量补读，保留跨页工具调用配对。只有阅读位置接近底部时才跟随新消息，切换会话后丢弃旧请求的响应。
 
 Web UI 使用独立的 `#/settings/model`、`#/settings/search`、`#/settings/weixin` 和 `#/settings/relay` 子页面。模型与搜索分别保存。微信绑定二维码由浏览器本地生成，侧栏标识微信来源。切换设置页面会保留聊天草稿。
@@ -126,7 +124,7 @@ Web UI 使用独立的 `#/settings/model`、`#/settings/search`、`#/settings/we
 
 `reply.ts` 将扫码本人私聊送入独立的 enco 对话，沿用模型和成长账本，每轮从 `CliSession.workspaceAccess()` 取得网页当前目录对应的文件、命令工具、权限说明和共享写锁。执行前持久化消息去重标记，避免重试导致重复写入。微信来源不参与网页默认会话选择。网页接手续聊、归档或删除后，下一次微信消息另开一条。协议参考[腾讯文档](https://github.com/Tencent/openclaw-weixin/blob/main/docs/protocol_zh_CN.md)。
 
-微信命令使用现有命令审核器。需要人工确认时，`agentId=weixin` 的审批独立于网页和手机任务。`GET /api/history` 提供待审批编号，`GET /api/weixin` 提供请求详情，`POST /api/weixin` 的 `decide` 操作按编号一次性处理允许或拒绝。取消任务或 5 分钟超时会撤销请求。
+微信命令固定使用 `workspace` 工具和权限提示，共用网页工作目录与写锁。网页切换为 `approval` 时独立构建网页工具，微信不接收人工审批回调。自动审核判定为危险或审核失败时直接拒绝。
 
 ### 记忆
 
