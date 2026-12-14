@@ -116,6 +116,8 @@ src/
 
 ### 微信 iLink Bot
 
+网页复用侧栏每秒一次的历史列表轮询，检测到当前微信对话的 `last_message_at` 更新时，从已读取的原始消息偏移量补读，保留跨页工具调用配对。只有阅读位置接近底部时才跟随新消息，切换会话后丢弃旧请求的响应。
+
 Web UI 使用独立的 `#/settings/model`、`#/settings/search`、`#/settings/weixin` 和 `#/settings/relay` 子页面。模型与搜索分别保存。微信绑定二维码由浏览器本地生成，侧栏标识微信来源。切换设置页面会保留聊天草稿。
 
 `src/weixin/ilink.ts` 对接腾讯个人扫码、登录状态、消息长轮询及文字回复。`runtime.ts` 管理登录、验证码、游标、去重、重试与停止。Web UI 的 `GET /api/weixin` 仅返回界面所需状态和待扫码内容，`POST /api/weixin` 接受 login、verify、start、stop、forget 操作。登录凭证和游标只保存在已忽略的 `src/data/weixin.json`，重启后等待手动开启。

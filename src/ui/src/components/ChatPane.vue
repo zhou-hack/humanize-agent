@@ -23,6 +23,7 @@ const props = defineProps({
   historyLoading: Boolean,
   historyError: { type: String, default: '' },
   historyHasMore: Boolean,
+  weixinHistory: Boolean,
   queued: { type: Array, default: () => [] },
   composer: { type: Object, required: true },
   /** 群聊界面（多 Agent 模式）：主管、成员和频道消息按时间排在一起。 */
@@ -140,6 +141,14 @@ watch([() => props.msgs, waiting, () => props.queued.length, () => props.channel
     if (el) el.scrollTop = el.scrollHeight
   })
 }, { deep: true })
+
+watch(() => props.msgs, (list, previous) => {
+  const el = scroller.value
+  if (!props.weixinHistory || !el || !list.length) return
+  // 只在底部跟随新消息，向上翻看时保留阅读位置。
+  if (previous.length && el.scrollHeight - el.scrollTop - el.clientHeight > 64) return
+  nextTick(() => { el.scrollTop = el.scrollHeight })
+})
 
 defineExpose({
   focus: () => composerRef.value?.focus(),

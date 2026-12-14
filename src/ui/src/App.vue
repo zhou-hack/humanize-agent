@@ -70,6 +70,7 @@ const normalize = (path) => (path ?? '').replace(/[\\/]+$/, '').toLowerCase()
 const title = computed(() => {
   if (view.value === 'history') {
     const item = history.selected.value
+    if (item.source === 'weixin') return item.title ? item.title + ' · 微信' : '微信对话'
     return `${item.title || '未命名对话'} · ${baseName(item.workspace)}`
   }
   if (view.value === 'chat') return `${liveTitle.value} · ${baseName(workspace.value)}`
@@ -449,6 +450,7 @@ async function handleHistoryAction(conversation, action) {
       :history-loading="history.messagesLoading.value"
       :history-error="history.messagesError.value"
       :history-has-more="history.messagesHasMore.value"
+      :weixin-history="history.selected.value?.source === 'weixin' && history.selected.value.status === 'active'"
       :queued="view === 'chat' ? queue : []"
       :composer="composerProps"
       @send="handleSend"

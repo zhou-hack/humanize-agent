@@ -64,6 +64,13 @@ export function useHistory() {
         return true
       })
       if (!keepTail) nextBefore.value = data.next_before
+      const current = selected.value
+      if (!append && current?.source === 'weixin' && current.status === 'active') {
+        const latest = data.conversations.find(item => item.id === current.id)
+        if (messagesHasMore.value || latest?.last_message_at > current.last_message_at) {
+          await loadMessages(true, true)
+        }
+      }
     } catch (err) {
       if (id === listRequest) error.value = err.message
     } finally {
@@ -120,23 +127,33 @@ export function useHistory() {
     messagesLoading.value = false
   }
 
-  async function loadMessages(append) {
+  async function loadMessages(append, background = false) {
     const conversation = selected.value
     if (!conversation || messagesLoading.value) return
     const id = ++messageRequest
-    const offset = append ? messagesOffset.value : 0
-    messagesLoading.value = true
-    messagesError.value = ''
+    let offset = append ? messagesOffset.value : 0
+    if (!background) {
+      messagesLoading.value = true
+      messagesError.value = ''
+    }
     try {
-      const data = await getHistoryMessages(conversation.id, offset)
-      if (id !== messageRequest || selected.value?.id !== conversation.id) return
-      if (!append) calls.clear()
-      const page = toViewMessages(conversation.id, offset, data.messages, calls)
-      messages.value = append ? [...messages.value, ...page] : page
-      messagesOffset.value = offset + data.messages.length
-      messagesHasMore.value = data.has_more
+      // 微信对话跟到最新一页。偏移量按原始消息计算，避免隐藏的工具调用导致重复。
+      do {
+        const data = await getHistoryMessages(conversation.id, offset)
+        if (id !== messageRequest || selected.value?.id !== conversation.id) return
+        if (!offset) calls.clear()
+        const page = toViewMessages(conversation.id, offset, data.messages, calls)
+        messages.value = offset ? [...messages.value, ...page] : page
+        offset += data.messages.length
+        messagesOffset.value = offset
+        messagesHasMore.value = data.has_more
+        messagesError.value = ''
+        selected.value = data.conversation
+        if (!data.messages.length || data.conversation.source !== 'weixin' || data.conversation.status !== 'active') break
+      } while (messagesHasMore.value)
     } catch (err) {
-      if (id === messageRequest) messagesError.value = err.message
+      // 后台补读失败保留原消息和草稿，下次轮询仍从已读位置重试。
+      if (!background && id === messageRequest) messagesError.value = err.message
     } finally {
       if (id === messageRequest) messagesLoading.value = false
     }
