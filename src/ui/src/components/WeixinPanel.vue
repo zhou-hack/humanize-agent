@@ -5,7 +5,6 @@ import { getJson, getState, postJson } from '../api'
 
 const state = ref(null)
 const workspace = ref('')
-const permission = ref('')
 const error = ref('')
 const busy = ref(false)
 const pin = ref('')
@@ -42,10 +41,7 @@ async function refresh(action) {
       getState().catch(() => null)
     ])
     if (id !== sequence) return
-    if (web) {
-      workspace.value = web.workspace.current_directory
-      permission.value = web.permission
-    }
+    if (web) workspace.value = web.workspace.current_directory
     state.value = next
     error.value = ''
     if (next.phase !== 'verify') pin.value = ''
@@ -111,7 +107,7 @@ onBeforeUnmount(() => { ++sequence; clearTimeout(timer) })
   <dl class="wx-notes">
     <div><dt>消息范围</dt><dd>仅接收本人私聊文字，使用独立对话，可查询和更新成长档案。</dd></div>
     <div><dt>当前目录</dt><dd>{{ workspace || '读取工作区中…' }}</dd></div>
-    <div><dt>本机权限</dt><dd>跟随网页{{ permission === 'approval' ? '「审批」' : '「工作区」' }}模式，可直接读写文件、运行命令。{{ permission === 'approval' ? '需要批准的命令会在电脑网页上显示。' : '未通过自动审核的命令会被拒绝。' }}</dd></div>
+    <div><dt>本机权限</dt><dd>微信仅用「工作区」模式，可直接读写工作区文件。未通过自动审核的命令会被拒绝，无需手动审批。</dd></div>
     <div><dt>运行方式</dt><dd>保持电脑上的 enco 服务运行。重启服务后需重新开启接收。</dd></div>
   </dl>
 </template>

@@ -32,7 +32,6 @@ export function useHistory() {
   const nextBefore = ref(null)
   const loading = ref(false)
   const error = ref('')
-  const weixinApprovalId = ref(null)
   const sort = ref(readSort())
   const selected = ref(null)
   const messages = ref([])
@@ -54,7 +53,6 @@ export function useHistory() {
     try {
       const data = await getHistory(append ? nextBefore.value : null)
       if (id !== listRequest) return
-      weixinApprovalId.value = data.weixin_approval_id ?? null
       // 轮询只更新首页，保留已展开的后续页，避免旧归档每秒消失。
       const keepTail = !append && data.has_more && conversations.value.length > data.conversations.length
       const merged = append ? [...conversations.value, ...data.conversations]
@@ -193,7 +191,7 @@ export function useHistory() {
   })
 
   return {
-    conversations, sortedConversations, nextBefore, loading, error, sort, selected, weixinApprovalId,
+    conversations, sortedConversations, nextBefore, loading, error, sort, selected,
     messages, team, messagesHasMore, messagesLoading, messagesError,
     load, setSort, open, openById, close, loadMessages, rename, manage
   }

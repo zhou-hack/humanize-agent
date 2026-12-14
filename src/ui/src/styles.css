@@ -552,11 +552,6 @@ pre{margin:0}
 .wx-notes div{display:flex;gap:20px;border-bottom:1px solid var(--line);padding:16px 0}
 .wx-notes dt{flex:none;font-weight:500}
 .wx-notes dd{color:var(--muted);overflow-wrap:anywhere}
-.wx-approval{margin:auto;padding:0;border:0;border-radius:16px;width:min(560px,92vw);max-height:85dvh;background:var(--card);color:var(--text);box-shadow:var(--pop-shadow);overflow:auto}
-.wx-approval::backdrop{background:color-mix(in srgb,var(--text) 24%,transparent)}
-.wx-approval .cwd{overflow-wrap:anywhere;margin-bottom:6px}
-.wx-approval .cmd{max-height:42vh;overflow:auto;overflow-wrap:anywhere}
-.wx-approval .q-err{padding:0 16px 16px}
 @media(max-width:760px){
   .settings-page{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
   .settings-side{padding:10px 12px;border:0;border-bottom:1px solid var(--line)}
