@@ -296,6 +296,8 @@ src/data/tools/skill/builtin/<name>/SKILL.md
 
 ## 微信私聊（iLink Bot）
 
+本地开发时用 `npm run ui:hot` 启动带微信热更新的 Web UI（Windows PowerShell 使用 `npm.cmd run ui:hot`）。保存 `src/weixin/` 下的 `reply.ts`、`attachment_tools.ts` 或 `send_file.ts` 后，下一条私聊消息自动加载修改，正在处理的消息继续使用原版本。编译或加载失败时沿用上一版。其他后端文件仍需重启。此模式会直接执行本机源码，仅在可信的开发目录启用。
+
 打开正在使用的微信对话后，网页约每秒检查一次更新。微信发来的文字和 enco 的回复会分别追加到对话底部。向上翻阅时保留阅读位置，输入框草稿也会保留。
 
 启动 Web UI，在侧栏左下角进入「设置 → 微信」，点击「获取绑定二维码」。用本人微信扫码确认，按提示输入验证码，再点「开始接收」。也可直接打开[微信设置](http://127.0.0.1:3210/#/settings/weixin)。点击「停止接收」暂停，点击「返回对话」或按 Esc 回到聊天。

@@ -18,6 +18,7 @@
     "ui": "npm run ui:build && node dist/ui/server/index.js",
     "ui:build": "npm run build && npm --prefix src/ui run build",
     "ui:api": "npm run build && node dist/ui/server/index.js",
+    "ui:hot": "npm run ui:build && node dist/ui/server/index.js --weixin-hot",
     "ui:dev": "npm --prefix src/ui run dev",
     "bridge": "npm run build && node dist/bridge/index.js"
   },
@@ -30,6 +31,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "esbuild": "^0.28.2",
     "typescript": "^5.9.3",
     "vitest": "^3.2.4"
   }

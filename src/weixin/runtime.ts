@@ -17,6 +17,12 @@ interface Binding extends Account {
 type Reply = (text: string, conversation: string | undefined, signal: AbortSignal, sendAttachment?: SendAttachment) =>
   Promise<{ text: string; conversationId: string }>
 
+export interface WeixinHandlers {
+  reply: Reply
+  parseFileRequest: typeof parseFileRequest
+  sendRequestedFile: typeof sendRequestedFile
+}
+
 export class WeixinRuntime {
   private binding?: Binding
   private phase: Phase = 'idle'
@@ -28,7 +34,7 @@ export class WeixinRuntime {
   private replying = false
 
   constructor(
-    private readonly reply: Reply,
+    private readonly handler: Reply | { load: () => Promise<WeixinHandlers> },
     private readonly file = resolve('src/data/weixin.json'),
     private readonly client = new ILinkClient(),
     private readonly attachmentDirectory?: () => string
@@ -220,17 +226,22 @@ export class WeixinRuntime {
       await this.save(account)
       signal.throwIfAborted()
       const context = msg.context_token
-      const file = parseFileRequest(text)
+      // 整条消息固定使用同一版处理器，包括不经过模型的文件命令。
+      const handlers = typeof this.handler === 'function'
+        ? { reply: this.handler, parseFileRequest, sendRequestedFile }
+        : await this.handler.load()
+      signal.throwIfAborted()
+      const file = handlers.parseFileRequest(text)
       const sendAttachment: SendAttachment = async (name, bytes) => {
         await this.client.sendFile(account, context, 'enco-' + randomUUID(), name, bytes, signal)
       }
       let answer: string
       if (file !== undefined) {
         answer = this.attachmentDirectory
-          ? await sendRequestedFile(file, this.attachmentDirectory, signal, sendAttachment)
+          ? await handlers.sendRequestedFile(file, this.attachmentDirectory, signal, sendAttachment)
           : '当前连接不能发送微信附件。'
       } else {
-        const result = await this.reply(text, account.conversation, signal, this.attachmentDirectory ? sendAttachment : undefined)
+        const result = await handlers.reply(text, account.conversation, signal, this.attachmentDirectory ? sendAttachment : undefined)
         account.conversation = result.conversationId
         await this.save(account)
         answer = result.text
