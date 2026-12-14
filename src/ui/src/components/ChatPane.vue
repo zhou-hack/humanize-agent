@@ -257,9 +257,9 @@ defineExpose({
         @update:effort="value => emit('update:effort', value)"
         @select-workspace="path => emit('select-workspace', path)" />
       <div v-if="view === 'home' && !team" class="home-tools">
-        <button v-for="[icon, label, hint, prompt] in SUGGESTIONS" :title="hint" :key="icon" @click="composerRef?.append(prompt)">
+        <button v-for="[icon, label, hint, prompt] in SUGGESTIONS" :key="icon" @click="composerRef?.append(prompt)">
           <GrowthIcon :name="icon" />
-          <span>{{ label }}</span>
+          <span>{{ label }}<small>{{ hint }}</small></span>
         </button>
       </div>
       <div v-else-if="team" class="chips">

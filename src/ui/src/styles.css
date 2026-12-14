@@ -158,6 +158,7 @@ pre{margin:0}
 .home-tools .growth-icon{color:var(--accent-ink);background:var(--accent-soft);padding:8px;width:36px;height:36px;border-radius:11px}
 .home-tools button:nth-child(even) .growth-icon{color:var(--ok);background:var(--ok-soft)}
 .home-tools span{font-weight:500}
+.home-tools small{display:block;color:var(--muted);font-weight:400;font-size:12px;margin-top:1px}
 .home-links{display:flex;align-items:center;gap:12px;margin-top:26px;font-size:13px;color:var(--muted)}
 .home-links button:hover{color:var(--accent-ink);text-decoration:underline;text-underline-offset:4px}
 @container (max-width:700px){
