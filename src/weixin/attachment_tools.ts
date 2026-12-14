@@ -4,7 +4,6 @@ import { createWorkspace, resolveWorkspaceDestination } from '../tools/tool_call
 import type { ToolDefinition } from '../tools/tool_calling/types.js'
 import { sendRequestedFile, type SendAttachment } from './send_file.js'
 import type { MediaKind } from './ilink.js'
-import { speak } from './voice.js'
 
 export function createAttachmentTools(
   directory: string, signal: AbortSignal, sendAttachment: SendAttachment
@@ -43,19 +42,7 @@ export function createAttachmentTools(
       if (!sent) throw new ToolError('forbidden', message)
       return { sent: true, message }
     }
-  }, ...(process.platform === 'win32' ? [{
-    name: 'send_weixin_voice',
-    description: '用本机语音合成将短文字作为微信语音消息发送给本人，限一分钟内。与附件共用每轮一次的发送额度。',
-    parameters: { type: 'object', properties: { text: { type: 'string', minLength: 1, maxLength: 220 } }, required: ['text'], additionalProperties: false },
-    effect: 'send',
-    timeoutMs: 85000,
-    handler: async (args) => {
-      check()
-      const bytes = await speak((args as { text: string }).text, signal)
-      await deliver('voice.silk', bytes, 'voice')
-      return { sent: true }
-    }
-  } satisfies ToolDefinition] : []), {
+  }, {
     name: 'create_weixin_file',
     description: '在当前工作区创建新的 UTF-8 文本文件，不得覆盖。返回可供 send_weixin_file 使用的相对路径。',
     parameters: {

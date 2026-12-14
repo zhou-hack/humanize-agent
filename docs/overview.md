@@ -138,7 +138,7 @@ Web UI 使用独立的 `#/settings/model`、`#/settings/search`、`#/settings/we
 
 `incoming.ts` 处理本人私聊的图片、语音、文件与视频，先校验微信 CDN 地址，限制流式下载大小，解密并按可用的长度和 MD5 验证文件。单条消息最多 8 项、合计 20 MiB，存入当前工作区 `inbox/weixin/`。语音优先采用微信转写，缺失时尝试 Windows 离线识别。图片合计 4 MiB 内通过本轮 `LlmImageBlock` 发送至 Anthropic、OpenAI Responses 或 Chat Completions，模型拒绝图片时以文字和路径重试。会话库保存路径与转写，不保存媒体字节、CDN 下载参数和密钥。视频只提供路径。
 
-`send_weixin_file` 按扩展名或 `kind` 选择图片、视频、语音或普通附件。`ilink.ts` 分别设置上传媒体类型和消息项类型。`voice.ts` 使用 `silk-wasm` 编解码，Windows 上另提供 `send_weixin_voice` 文字合成工具，语音服务通过标准输入接收数据。语音与附件共享单轮发送限制。
+`send_weixin_file` 按扩展名或 `kind` 选择图片、视频、语音或普通附件。`ilink.ts` 分别设置上传媒体类型和消息项类型。`voice.ts` 使用 `silk-wasm` 编解码，发语音时使用已有录音，Windows 离线识别器通过标准输入接收音频。语音与附件共享单轮发送限制。
 
 微信命令固定使用 `workspace` 工具和权限提示，共用网页工作目录与写锁。网页切换为 `approval` 时独立构建网页工具，微信不接收人工审批回调。自动审核判定为危险或审核失败时直接拒绝。
 
