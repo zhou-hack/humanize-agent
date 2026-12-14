@@ -6,7 +6,7 @@ import { ILinkClient, LoginExpired, weixinOrigin, type Account, type Message } f
 import { parseFileRequest, sendRequestedFile, type SendAttachment } from './send_file.js'
 import { receiveMedia } from './incoming.js'
 import type { LlmImageBlock } from '../llm/types.js'
-import { day } from '../growth/review.js'
+import { day, type GrowthReview } from '../growth/review.js'
 import { dueSunday, formatReport, reviewCommand, type ReviewProvider, type WeeklySettings } from './weekly.js'
 
 type Phase = 'idle' | 'loading' | 'wait' | 'scanned' | 'verify' | 'expired' | 'ready'
@@ -189,6 +189,16 @@ export class WeixinRuntime {
     this.detail = ''
   }
 
+  private async sendReport(account: Binding, context: string, id: string, report: GrowthReview, signal: AbortSignal) {
+    const text = formatReport(report)
+    const card = await import('../growth/card.js').then(module => module.renderReviewCard(report)).catch(() => null)
+    signal.throwIfAborted()
+    // 仅渲染失败时退回文字。上传后结果不明时不再重复投递。
+    if (card) await this.client.sendFile(account, context, id, report.title + '.png', card, signal, 'image')
+    else await this.client.send(account, context, id, text, signal)
+    this.lastReport = { text, until: Date.now() + 86400000 }
+  }
+
   private async pushWeekly(account: Binding, signal: AbortSignal) {
     const settings = account.weekly
     if (!settings?.context || !this.reports) return
@@ -204,9 +214,7 @@ export class WeixinRuntime {
       await this.save(account)
       signal.throwIfAborted()
       const id = createHash('sha256').update(account.user + '/weekly/' + key).digest('hex').slice(0, 32)
-      const text = formatReport(report)
-      await this.client.send(account, settings.context, 'enco-' + id, text, signal)
-      this.lastReport = { text, until: Date.now() + 86400000 }
+      await this.sendReport(account, settings.context, 'enco-' + id, report, signal)
       settings.uncertain = false
       await this.save(account)
     } catch (error) {
@@ -296,6 +304,10 @@ export class WeixinRuntime {
       else delete account.weekly
       await this.save(account)
       signal.throwIfAborted()
+      if (typeof review === 'object') {
+        await this.sendReport(account, context, 'enco-' + randomUUID(), review, signal)
+        return
+      }
       // 整条消息固定使用同一版处理器，包括不经过模型的文件命令。
       const handlers = typeof this.handler === 'function'
         ? { reply: this.handler, parseFileRequest, sendRequestedFile }
@@ -339,9 +351,6 @@ export class WeixinRuntime {
             await delay(1000 * (attempt + 1), undefined, { signal })
           }
         }
-      }
-      if (review && (text === '/成长周报' || text === '/学期总结')) {
-        this.lastReport = { text: review, until: Date.now() + 86400000 }
       }
     } catch (error) {
       if (error instanceof LoginExpired || signal.aborted) throw error

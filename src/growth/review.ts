@@ -52,6 +52,26 @@ function focus(rows: Entry[]) {
   return [...counts.values()].sort((a,b) => b.count - a.count).slice(0, 3)
 }
 
+const categories = { study: '学习', project: '项目', competition: '竞赛', internship: '实习', interest: '兴趣', goal: '目标', other: '其他' }
+
+function charts(rows: Entry[], period: Period, from: string, to: string) {
+  const start = new Date(from + 'T12:00:00')
+  const weekly = period === 'week'
+  const series = Array.from({ length: weekly ? 7 : 6 }, (_, index) => {
+    const date = new Date(start)
+    if (!weekly) date.setMonth(date.getMonth() + index)
+    const key = weekly ? day(date, index) : day(date).slice(0, 7)
+    return {
+      label: weekly ? '周' + '一二三四五六日'[index] : (date.getMonth() + 1) + '月',
+      count: key > to ? null : rows.filter(row => row.date.startsWith(key)).length
+    }
+  })
+  const breakdown = Object.entries(categories).map(([kind, label]) => ({
+    label, count: rows.filter(row => row.kind === kind).length
+  })).filter(group => group.count > 0).sort((a,b) => b.count - a.count)
+  return { series, breakdown }
+}
+
 // 只把同名目标、明确提及目标或相同技能视为相关线索；没有线索时只询问进度。
 function related(goal: Entry, row: Entry) {
   const name = goal.goal!.toLowerCase()
@@ -92,8 +112,7 @@ export function growthReview(db: DatabaseSync, period: Period, date: Date) {
   const target = stale ?? active[0]
   const highlights = [...new Set([...completed.slice(0, 1), ...progress])].slice(0, 2)
   if (period === 'term' && progress.length > 1) {
-    highlights.splice(1, 1, progress[progress.length - 1]!)
-    highlights.reverse()
+    highlights.splice(0, highlights.length, progress[progress.length - 1]!, progress[0]!)
   }
   if (!highlights.length && current[0]) highlights.push(current[0])
   const recentSkill = focus(recent)[0]
@@ -106,7 +125,11 @@ export function growthReview(db: DatabaseSync, period: Period, date: Date) {
     : '最近做了什么、遇到什么困难、下一步打算做什么？'
   const state = db.prepare(`SELECT count(*) AS incomplete FROM growth_jobs WHERE done = 0`).get()
   return {
-    title: period === 'week' ? '成长周报' : '学期总结', from, to,
+    title: period === 'week' ? '成长周报' : '学期总结', from, to, period,
+    ...charts(current, period, from, to),
+    goals: [...completed, ...active].slice(0, 3).map(row => ({
+      ...source(row), name: row.goal!, completed: row.status === 'completed'
+    })),
     total: current.length, days: new Set(current.map(row => row.date)).size,
     completed: completed.length, active: active.length, skills: focus(progress),
     highlights: highlights.map(source), question, followUp: target ? source(target) : null,

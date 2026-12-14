@@ -22,8 +22,8 @@ export function formatReport(report: GrowthReview) {
 export function reviewCommand(text: string, settings: WeeklySettings, provider: ReviewProvider, context: string) {
   const date = provider.now?.() ?? new Date()
   switch (text) {
-    case '/成长周报': return formatReport(provider.review('week', date))
-    case '/学期总结': return formatReport(provider.review('term', date))
+    case '/成长周报': return provider.review('week', date)
+    case '/学期总结': return provider.review('term', date)
     case '/成长周报 开启':
       settings.context = context
       settings.enabledOn ??= day(date)

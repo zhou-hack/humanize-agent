@@ -248,6 +248,21 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
         sendJson(response, 200, await state())
         return
       }
+      if (url.pathname === '/api/growth/card' && request.method === 'GET') {
+        const growth = options.memory.growth
+        if (!growth) throw new HttpError(503, '成长账本未启用')
+        const period = url.searchParams.get('period')
+        if (period !== 'week' && period !== 'term') throw new HttpError(400, '请选择周报或学期总结')
+        const report = growth.review(period)
+        const card = await import('../../growth/card.js').then(module => module.renderReviewCard(report))
+          .catch(() => { throw new HttpError(503, '成长卡片生成失败，请检查本机中文字体') })
+        response.writeHead(200, {
+          'Content-Type': 'image/png', 'Cache-Control': 'private, no-store',
+          'Cross-Origin-Resource-Policy': 'same-origin'
+        })
+        response.end(card)
+        return
+      }
       if (url.pathname === '/api/growth' && request.method === 'GET') {
         const growth = options.memory.growth
         if (!growth) throw new HttpError(503, '成长账本未启用')
