@@ -76,6 +76,10 @@ export class RelayRuntime {
     this.workspaceDirectory = options.workspaceDirectory
   }
 
+  get activity() {
+    return { running: !!this.bridge, busy: !!this.currentTask, phase: this.phase }
+  }
+
   /** 当前状态。 */
   async view(): Promise<RelayRuntimeView> {
     const paired = hasDeviceId(await this.identityStore)

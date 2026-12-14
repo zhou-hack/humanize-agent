@@ -351,3 +351,5 @@ TAVILY_API_KEY=                  # 可选；配置后注册 web_search
 - 工作区管理：[src/tools/tool_calling/workspace_manager.md](../src/tools/tool_calling/workspace_manager.md)
 - OpenAI 适配器：[src/llm/openai/README.md](../src/llm/openai/README.md)
 - Anthropic 适配器：[src/llm/anthropic/README.md](../src/llm/anthropic/README.md)
+
+桌面托管模式由父进程通过标准输入控制退出，运行任务时拒绝普通退出请求。它只在本机已配对且存在开关文件 `src/data/tray-relay.enabled` 时恢复手机桥接。首次在托管模式下从网页开启手机转交会记住选择，主动关闭或解绑会取消恢复。网络尚未就绪时每分钟重试启动，普通网页命令不自动启动桥接。

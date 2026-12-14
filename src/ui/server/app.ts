@@ -68,6 +68,7 @@ export interface UiRuntimeOptions {
 }
 
 export interface UiRuntime {
+  busy: () => boolean
   server: Server
   close: () => Promise<void>
   /** 当前会话所在的工作区；进程内运行的桥接把手机任务放在这里执行。 */
@@ -212,6 +213,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
   let previewingGrowth = false
   const server = createServer(async (request, response) => {
     try {
+      if (closePromise) throw new HttpError(503, '服务正在退出')
       const url = new URL(request.url ?? '/', 'http://127.0.0.1')
       if (url.pathname === '/api/weixin' && options.weixin) {
         response.setHeader('Cache-Control', 'no-store')
@@ -776,6 +778,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
   let closePromise: Promise<void> | undefined
   return {
     server,
+    busy: () => !!(active || runStarting || bridgeRun || bridgeStarting || archiving || previewingGrowth || options.weixin?.busy),
     workspaceAccess: () => {
       if (!session.workspaceAccess) throw new Error('当前会话没有可用工作区')
       return session.workspaceAccess()

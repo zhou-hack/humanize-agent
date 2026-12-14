@@ -1,3 +1,4 @@
+import { DesktopRelay, runDesktop } from './desktop.js'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { loadEnvFile } from 'node:process'
@@ -76,6 +77,8 @@ async function main(): Promise<void> {
       settings: relaySettings,
       workspaceDirectory: () => workspaceDirectory()
     })
+    const desktop = process.argv.includes('--tray') ? new DesktopRelay(relayRuntime) : undefined
+    let closing = false
     runtime = await createUiRuntime({
       disableTeam: true,
       weixin,
@@ -86,9 +89,9 @@ async function main(): Promise<void> {
       relay: {
         settings: relaySettings,
         view: () => relayRuntime.view(),
-        start: () => relayRuntime.start(),
-        stop: () => relayRuntime.stop(),
-        unpair: () => relayRuntime.unpair()
+        start: () => desktop ? desktop.start() : relayRuntime.start(),
+        stop: () => desktop && !closing ? desktop.disable() : relayRuntime.stop(),
+        unpair: () => desktop ? desktop.disable(true) : relayRuntime.unpair()
       },
       createSession: (requestApproval, askUser) => createCliSession({
         memory: memoryService,
@@ -117,12 +120,19 @@ async function main(): Promise<void> {
     await weixin.startIfBound()
     process.stdout.write(`Humanize Agent UI：http://${HOST}:${PORT}\n`)
 
-    let closing = false
     const close = async (): Promise<void> => {
       if (closing) return
       closing = true
       await runtime?.close()
       await memory?.close()
+    }
+    if (desktop) {
+      runDesktop({
+        relay: desktop,
+        busy: () => desktop.busy || runtime!.busy(),
+        status: () => relayRuntime.activity.phase + ' ' + weixin.view().phase,
+        close
+      })
     }
     process.once('SIGINT', () => {
       void close().then(() => { process.exitCode = 0 })

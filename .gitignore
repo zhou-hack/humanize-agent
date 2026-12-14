@@ -12,6 +12,8 @@ build/
 *.tsbuildinfo
 
 # 运行时数据
+src/data/tray-relay.enabled
+src/data/relay-settings.json
 *.db
 *.db-journal
 *.db-wal

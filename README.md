@@ -398,3 +398,5 @@ npm run bridge     # 用命令行启动手机转交的桥接（也可以直接�
 - [记忆设计](src/memory/DESIGN.md)
 - [工具调用设计](src/tools/tool_calling/DESIGN.md)
 - [工作区管理](src/tools/tool_calling/workspace_manager.md)
+
+桌面托管模式由父进程通过标准输入控制退出，运行任务时拒绝普通退出请求。它只在本机已配对且存在开关文件 `src/data/tray-relay.enabled` 时恢复手机桥接。首次在托管模式下从网页开启手机转交会记住选择，主动关闭或解绑会取消恢复。网络尚未就绪时每分钟重试启动，普通网页命令不自动启动桥接。
