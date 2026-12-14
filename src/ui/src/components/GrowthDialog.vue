@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import GrowthEditor from './GrowthEditor.vue'
 import GrowthActions from './GrowthActions.vue'
 import GrowthSetup from './GrowthSetup.vue'
+import GrowthCards from './GrowthCards.vue'
 import { getJson } from '../api'
 import { kinds, states, periodsFor, summarize, reportText } from '../growthReport'
 import comparison from '../growthAnswers.json'
@@ -17,7 +18,8 @@ function finishEdit() {
   refresh()
 }
 const page = ref(props.section || 'records')
-const pages = { records: '我的记录', checkin: '本周打卡', material: '导入材料', demo: '四年示例' }
+const pages = { records: '我的记录', cards: '成长图卡', checkin: '本周打卡', material: '导入材料', demo: '四年示例' }
+const reviews = ref(null)
 const demo = computed(() => page.value === 'demo')
 function switchPage(key) {
   if (editing.value !== null) return
@@ -42,8 +44,9 @@ async function refresh() {
   try {
     let page
     do {
-      page = await getJson('/api/growth?offset=' + rows.length)
+      page = await getJson('/api/growth?offset=' + rows.length + (rows.length ? '' : '&reviews=1'))
       if (closed) return
+      if (!rows.length) reviews.value = page.reviews
       rows.push(...page.events)
     } while (page.has_more && page.events.length)
     records.value = [...new Map(rows.map(row => [row.id, row])).values()]
@@ -110,7 +113,7 @@ function polygon(ratio) {
   <dialog ref="dialog" class="growth" :class="{ onboarding: empty && page === 'records' }" aria-labelledby="growth-title" @close="emit('close')">
     <header>
       <h2 id="growth-title" class="grow">成长档案</h2>
-      <button v-if="page === 'records' && !empty" class="link" :disabled="loading || editing !== null" @click="refresh">{{ loading ? '读取中…' : '刷新记录' }}</button>
+      <button v-if="page === 'cards' || (page === 'records' && !empty)" class="link" :disabled="loading || editing !== null" @click="refresh">{{ loading ? '读取中…' : '刷新记录' }}</button>
       <button class="ib" aria-label="关闭成长档案" @click="dialog.close()">✕</button>
     </header>
     <nav class="growth-pages" aria-label="档案视图">
@@ -121,6 +124,11 @@ function polygon(ratio) {
       <GrowthActions :section="page" :show-tools="editing === null && records.length > 0" @draft="emit('draft', $event)" />
       <GrowthSetup v-if="empty"
         v-show="page === 'records'" @saved="refresh" @skip="emit('close')" />
+      <template v-if="page === 'cards'">
+        <p v-if="error" role="alert">{{ error }}</p>
+        <GrowthCards v-else-if="reviews" :reviews="reviews" @source="emit('source', $event)" @draft="emit('draft', $event)" @checkin="switchPage('checkin')" />
+        <p v-else role="status">{{ loading ? '正在整理成长图卡…' : '暂时无法读取图卡，请刷新记录。' }}</p>
+      </template>
       <template v-if="demo || page === 'records'">
         <section v-if="demo" class="growth-term">
           <strong>林遥 · {{ terms[term] }}</strong>

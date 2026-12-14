@@ -784,3 +784,28 @@ pre{margin:0}
   .bar .eff-label{display:none}
   .stage[data-view=home] .bar{gap:2px}
 }
+
+/* 成长图卡 */
+.report-bar,.report-pick{display:flex;align-items:center;gap:4px}
+.report-bar{justify-content:space-between;flex-wrap:wrap;margin-bottom:16px}
+.report-bar a{text-decoration:none;padding:6px}
+.report-pick{padding:4px;background:var(--side);border-radius:12px}
+.report-pick button{border-radius:9px;padding:6px 16px;color:var(--muted)}
+.report-pick button[aria-pressed=true]{background:var(--card);box-shadow:var(--shadow);color:var(--accent-ink);font-weight:600}
+.report-view{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;align-items:start}
+.report-poster{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
+.report-details{padding:8px 0;min-width:0}
+.report-details>h3:not(:first-child){margin-top:20px}
+.report-details article{padding-bottom:14px}
+.report-details article h4{line-height:1.7}
+.report-details .growth-metric .link{font-size:14px;color:var(--text);min-width:0;overflow-wrap:anywhere}
+.report-details .growth-metric .link:hover,.report-bar a:hover{text-decoration:underline}
+.report-question{border-radius:14px;margin:22px 0 16px;padding:18px;background:var(--side)}
+.report-question p{color:var(--text);font-size:14px;line-height:1.8}
+.report-question .growth-row-actions{margin-top:16px;gap:8px}
+.report-details>p{margin:6px 0}
+@media(max-width:680px){
+  .report-view{grid-template-columns:minmax(0,1fr);gap:14px}
+  .report-pick button{padding:6px 10px;font-size:13px}
+  .growth-pages{overflow-x:auto;gap:10px}
+}

@@ -124,6 +124,8 @@ Web UI 使用 `v-page-motion` 在切换对话、设置子页和成长档案视�
 
 `GET /api/growth/card?period=week` 或 `period=term` 读取当前 PNG 图卡，响应禁止缓存。`src/growth/card.ts` 使用本机字体和 `@napi-rs/canvas` 绘制。微信手动查询和订阅共用同一渲染器，绘图失败才退回文本。每条经历可关联多个技能，技能条长度按排名第一的次数归一化，不能视为掌握程度。
 
+`GrowthDialog.vue` 在首次分页时请求两份复盘。`GrowthCards.vue` 展示本地 PNG、完整经历及目标来源，提供图片下载、打卡和 AI 复盘入口。窄屏将图卡与明细改为上下排列，生成失败时显示文字统计。
+
 ### 微信 iLink Bot
 
 `npm run ui:hot` 在构建后以 `--weixin-hot` 启动本机服务。`hot.ts` 在每条有效私聊消息开始时读取 `reply.ts`、`attachment_tools.ts` 和 `send_file.ts`，仅在内容变化时用 esbuild 将这三个模块一起编译到内存。新模块加载成功后切换，编译或初始化失败时保留旧处理器。普通对话与文件命令共用同一版本。连接、消息去重、会话库与工作区写锁保留在原进程。协议层、运行时及共享依赖仍需重新构建并重启。默认启动方式不加载热更新模块。
