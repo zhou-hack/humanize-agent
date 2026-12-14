@@ -1,4 +1,4 @@
-import { createCipheriv, createHash, randomBytes } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 import { voiceData } from './voice.js'
 
 const uploadTypes = { image: 1, video: 2, file: 3, voice: 4 }
@@ -22,6 +22,21 @@ interface Login {
   redirect_host?: string
 }
 
+interface CDNMedia {
+  full_url?: string
+  encrypt_query_param?: string
+  aes_key?: string
+}
+
+export interface MessageItem {
+  type: number
+  text_item?: { text?: string }
+  image_item?: { media?: CDNMedia; aeskey?: string }
+  voice_item?: { media?: CDNMedia; text?: string; encode_type?: number }
+  video_item?: { media?: CDNMedia }
+  file_item?: { media?: CDNMedia; file_name?: string; len?: string; md5?: string }
+}
+
 export interface Message {
   message_id?: string
   create_time_ms?: number
@@ -29,7 +44,7 @@ export interface Message {
   group_id?: string
   message_type?: number
   context_token?: string
-  item_list?: Array<{ type: number; text_item?: { text?: string } }>
+  item_list?: MessageItem[]
 }
 
 interface Updates {
@@ -109,6 +124,49 @@ export class ILinkClient {
 
   send(account: Account, context: string, id: string, text: string, signal: AbortSignal) {
     return this.sendItem(account, context, id, { type: 1, text_item: { text } }, signal)
+  }
+
+  async download(item: MessageItem, signal: AbortSignal, limit: number): Promise<Buffer> {
+    const image = item.type === 2 ? item.image_item : undefined
+    const file = item.type === 4 ? item.file_item : undefined
+    const media = image?.media ?? file?.media ?? (item.type === 3 ? item.voice_item?.media : item.video_item?.media)
+    if (!media?.full_url && !media?.encrypt_query_param) throw new Error('缺少媒体地址')
+    const url = new URL(media.full_url || 'https://novac2c.cdn.weixin.qq.com/c2c/download')
+    weixinOrigin(url.href)
+    if (!media.full_url) url.searchParams.set('encrypted_query_param', media.encrypt_query_param!)
+    if (Number(file?.len) > limit) throw new Error('文件过大')
+    let key = image?.aeskey ? Buffer.from(image.aeskey, 'hex')
+      : media.aes_key ? Buffer.from(media.aes_key, 'base64') : undefined
+    // iLink 同时使用原始密钥和十六进制文本的 Base64 表示。
+    if (key?.length === 32 && /^[\da-f]{32}$/i.test(key.toString())) key = Buffer.from(key.toString(), 'hex')
+    if (key ? key.length !== 16 : !image) throw new Error('媒体密钥无效')
+    const response = await this.request(url, {
+      redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(30000)])
+    })
+    if (!response.ok || !response.body) throw new Error('下载失败')
+    const chunks: Uint8Array[] = []
+    let size = 0
+    const reader = response.body.getReader()
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.byteLength
+      if (size > limit + 16) {
+        await reader.cancel()
+        throw new Error('媒体过大')
+      }
+      chunks.push(value)
+    }
+    let bytes = Buffer.concat(chunks)
+    if (key) {
+      const cipher = createDecipheriv('aes-128-ecb', key, null)
+      bytes = Buffer.concat([cipher.update(bytes), cipher.final()])
+    }
+    if (bytes.length > limit || (file?.len && Number(file.len) !== bytes.length) ||
+        (file?.md5 && createHash('md5').update(bytes).digest('hex') !== file.md5.toLowerCase())) {
+      throw new Error('媒体大小或校验值不匹配')
+    }
+    return bytes
   }
 
   async sendFile(account: Account, context: string, id: string, name: string, bytes: Buffer, signal: AbortSignal, kind: MediaKind = 'file') {

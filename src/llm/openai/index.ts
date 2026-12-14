@@ -138,6 +138,8 @@ function toResponseInput(messages: LlmRequest['messages']): ResponseInput {
 
     return message.content.flatMap((block): ResponseInputItem[] => {
       switch (block.type) {
+        case 'image':
+          return [{ role: 'user', content: [{ type: 'input_image', image_url: `data:${block.mediaType};base64,${block.data}`, detail: 'auto' }] }]
         case 'text':
           return [{ role: message.role, content: block.text }]
         case 'thinking':

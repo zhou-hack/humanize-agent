@@ -82,6 +82,7 @@ function toChatMessages(request: LlmRequest): ChatCompletionMessageParam[] {
       continue
     }
 
+    const images = message.content.filter(block => block.type === 'image')
     const text = message.content.filter((block) => block.type === 'text')
       .map((block) => block.text).join('\n')
     const toolUses = message.content.filter((block) => block.type === 'tool_use')
@@ -101,6 +102,11 @@ function toChatMessages(request: LlmRequest): ChatCompletionMessageParam[] {
           }
         }))
       })
+    } else if (images.length) {
+      messages.push({ role: 'user', content: [
+        ...(text ? [{ type: 'text' as const, text }] : []),
+        ...images.map(image => ({ type: 'image_url' as const, image_url: { url: `data:${image.mediaType};base64,${image.data}` } }))
+      ] })
     } else if (text) {
       messages.push({ role: message.role, content: text })
     }

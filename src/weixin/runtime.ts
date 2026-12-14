@@ -4,6 +4,8 @@ import { dirname, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { ILinkClient, LoginExpired, weixinOrigin, type Account, type Message } from './ilink.js'
 import { parseFileRequest, sendRequestedFile, type SendAttachment } from './send_file.js'
+import { receiveMedia } from './incoming.js'
+import type { LlmImageBlock } from '../llm/types.js'
 
 type Phase = 'idle' | 'loading' | 'wait' | 'scanned' | 'verify' | 'expired' | 'ready'
   | 'connecting' | 'online' | 'retry' | 'error'
@@ -14,7 +16,7 @@ interface Binding extends Account {
   conversation?: string
 }
 
-type Reply = (text: string, conversation: string | undefined, signal: AbortSignal, sendAttachment?: SendAttachment) =>
+type Reply = (text: string, conversation: string | undefined, signal: AbortSignal, sendAttachment?: SendAttachment, images?: LlmImageBlock[]) =>
   Promise<{ text: string; conversationId: string }>
 
 export interface WeixinHandlers {
@@ -233,9 +235,13 @@ export class WeixinRuntime {
 
   private async handle(account: Binding, msg: Message, signal: AbortSignal) {
     if (msg.message_type !== 1 || msg.group_id || msg.from_user_id !== account.user || !msg.context_token) return
-    const text = msg.item_list?.filter(item => item.type === 1).map(item => item.text_item?.text).join('\n').trim()
-    if (!text) return
-    const key = createHash('sha256').update(JSON.stringify([msg.message_id, msg.create_time_ms, msg.context_token, text])).digest('hex')
+    const items = msg.item_list ?? []
+    const text = items.filter(item => item.type === 1).map(item => item.text_item?.text).join('\n').trim()
+    const media = items.filter(item => [2, 3, 4, 5].includes(item.type))
+    if (!text && !media.length) return
+    const identity: unknown[] = [msg.message_id, msg.create_time_ms, msg.context_token, text]
+    if (!msg.message_id && media.length) identity.push(media)
+    const key = createHash('sha256').update(JSON.stringify(identity)).digest('hex')
     if (account.seen.includes(key)) return
     this.detail = ''
     this.replying = true
@@ -251,7 +257,7 @@ export class WeixinRuntime {
         ? { reply: this.handler, parseFileRequest, sendRequestedFile }
         : await this.handler.load()
       signal.throwIfAborted()
-      const file = handlers.parseFileRequest(text)
+      const file = media.length ? undefined : handlers.parseFileRequest(text)
       const sendAttachment: SendAttachment = async (name, bytes, kind) => {
         await this.client.sendFile(account, context, 'enco-' + randomUUID(), name, bytes, signal, kind)
       }
@@ -261,7 +267,10 @@ export class WeixinRuntime {
           ? await handlers.sendRequestedFile(file, this.attachmentDirectory, signal, sendAttachment)
           : '当前连接不能发送微信附件。'
       } else {
-        const result = await handlers.reply(text, account.conversation, signal, this.attachmentDirectory ? sendAttachment : undefined)
+        const incoming = await receiveMedia(media, this.client, this.attachmentDirectory?.(), signal)
+        const input = [text, ...incoming.notes].filter(Boolean).join('\n')
+        const result = await handlers.reply(input, account.conversation, signal,
+          this.attachmentDirectory ? sendAttachment : undefined, incoming.images)
         account.conversation = result.conversationId
         await this.save(account)
         answer = result.text

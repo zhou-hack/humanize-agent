@@ -223,6 +223,8 @@ function toMessageParam(message: LlmRequest['messages'][number]): MessageParam {
       ? message.content
       : message.content.flatMap((block): ContentBlockParam[] => {
           switch (block.type) {
+            case 'image':
+              return [{ type: 'image', source: { type: 'base64', media_type: block.mediaType, data: block.data } }]
             case 'text':
               return [{ type: 'text', text: block.text }]
             // 没有签名的思考块（来自其他协议）无法回传给 Anthropic

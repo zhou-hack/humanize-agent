@@ -25,7 +25,13 @@ export interface LlmToolResultBlock {
   isError?: boolean
 }
 
-export type LlmInputBlock = LlmTextBlock | LlmThinkingBlock | LlmToolUseBlock | LlmToolResultBlock
+export interface LlmImageBlock {
+  type: 'image'
+  mediaType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'
+  data: string
+}
+
+export type LlmInputBlock = LlmTextBlock | LlmThinkingBlock | LlmToolUseBlock | LlmToolResultBlock | LlmImageBlock
 export type LlmOutputBlock = LlmTextBlock | LlmThinkingBlock | LlmToolUseBlock
 
 export interface LlmMessage {

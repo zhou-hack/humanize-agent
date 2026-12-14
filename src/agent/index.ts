@@ -2,6 +2,7 @@ import { performance } from 'node:perf_hooks'
 import type { AgentEvent } from './events.js'
 import type {
   LlmClient,
+  LlmImageBlock,
   LlmEffort,
   LlmMessage,
   LlmRequest,
@@ -99,6 +100,7 @@ export interface AgentRunOptions {
   text: string
   /** 只在发给模型时附加的说明，不写入对话记录，界面上也看不到。 */
   modelNote?: string
+  images?: LlmImageBlock[]
   imageIds?: string[]
   effort?: LlmEffort
   signal?: AbortSignal
@@ -246,10 +248,9 @@ export class Agent {
       }
 
       const note = runOptions.modelNote?.trim()
-      this.messages.push({
-        role: 'user',
-        content: note ? `${withCurrentTime(runOptions.text)}\n\n${note}` : withCurrentTime(runOptions.text)
-      })
+      const turnText = note ? `${withCurrentTime(runOptions.text)}\n\n${note}` : withCurrentTime(runOptions.text)
+      this.messages.push({ role: 'user', content: turnText })
+      let images = runOptions.images
 
       let toolRounds = 0
       let failedBatches = 0
@@ -277,7 +278,24 @@ export class Agent {
           ...(runOptions.effort !== undefined ? { effort: runOptions.effort } : {}),
           signal
         }
-        let response = await this.callLlm(request, runOptions.onEvent, signal)
+        // 图片只随当前请求发送，不进入账本、历史压缩或后续回合。
+        let response: LlmResponse
+        const index = images?.length ? request.messages.findIndex(m => m.role === 'user' && m.content === turnText) : -1
+        if (images?.length && index >= 0) {
+          const messages = request.messages.slice()
+          messages[index] = { role: 'user', content: [{ type: 'text', text: turnText }, ...images] }
+          try {
+            response = await this.callLlm({ ...request, messages }, runOptions.onEvent, signal)
+          } catch (error) {
+            if ((error as { code?: string }).code !== 'invalid_request' || runOptions.onEvent) throw error
+            images = undefined
+            const fallback = request.messages.slice()
+            fallback[index] = { role: 'user', content: turnText + '\n当前模型未接受图片，只能看到文件路径。' }
+            response = await this.callLlm({ ...request, messages: fallback }, runOptions.onEvent, signal)
+          }
+        } else {
+          response = await this.callLlm(request, runOptions.onEvent, signal)
+        }
         // 收尾轮已不提供工具，模型仍请求调用时丢弃这些调用，用它已给出的文字作答，而不是报错丢掉整次任务
         if (finalizing && response.content.some((block) => block.type === 'tool_use')) {
           response = withoutToolUse(response)
