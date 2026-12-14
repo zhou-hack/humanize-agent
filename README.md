@@ -286,6 +286,12 @@ src/data/tools/skill/builtin/<name>/SKILL.md
 
 构建会复制 Skill 和 MCP 资源到 `dist/data/tools/`。远程 HTTP、SSE、OAuth 和动态工具刷新暂未接入。
 
+## 微信私聊（iLink Bot）
+
+通过[腾讯 iLink Bot 协议](https://github.com/Tencent/openclaw-weixin/blob/main/docs/protocol_zh_CN.md)连接本人微信，支持扫码、验证码、文字私聊和长回复分段。首次绑定及重启服务后需手动开始接收。仅处理扫码本人的私聊文字，忽略群聊及其他账号的消息。保持电脑上的 Web UI 服务运行即可，关闭浏览器不会停止收发。
+
+微信使用独立对话，可查询成长档案和网页，不能执行本机命令或读写工作区文件。对话按现有模型配置处理，正常结束后会提取成长记录。回复通过微信发送。绑定凭证保存在本机 `src/data/weixin.json`，请勿分享。移除本机绑定会清除凭证，保留历史对话。
+
 ## 手机转交（Agent Relay）
 
 通过 Agent Relay，手机 App `enco` 可以把任务交给电脑上的 humanize-agent 处理，并在手机上查看进度、回答提问、审批命令和下载结果。电脑上的连接、配对和运行状态都在 Web UI 的设置面板里管理。

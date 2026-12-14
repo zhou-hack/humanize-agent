@@ -7,7 +7,7 @@ import { ToolError } from '../tools/tool_calling/errors.js'
 export const DEFAULT_DATABASE_PATH = resolve(process.cwd(), 'src/data/memory/memory.db')
 
 export type ConversationStatus = 'active' | 'closed'
-export type ConversationSource = 'phone' | 'web' | 'growth'
+export type ConversationSource = 'phone' | 'web' | 'growth' | 'weixin'
 export type MessageRole = 'user' | 'assistant' | 'tool'
 
 export interface Conversation {
@@ -128,7 +128,7 @@ export class MemoryStore {
   getLatestActiveConversation(): Conversation | null {
     const row = this.db.prepare(`
       SELECT * FROM conversations
-      WHERE status = 'active'
+      WHERE status = 'active' AND source IS NOT 'weixin'
       ORDER BY created_at DESC
       LIMIT 1
     `).get()

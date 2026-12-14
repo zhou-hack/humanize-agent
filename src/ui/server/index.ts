@@ -12,6 +12,8 @@ import { LlmProfiles } from './llm_profiles.js'
 import { SearchConfig } from './search_settings.js'
 import { RelaySettings } from './relay_settings.js'
 import { RelayRuntime } from './relay_runtime.js'
+import { WeixinRuntime } from '../../weixin/runtime.js'
+import { weixinReply } from '../../weixin/reply.js'
 import { renderPrompt } from '../../prompt/loader.js'
 
 const HOST = '127.0.0.1'
@@ -55,6 +57,13 @@ async function main(): Promise<void> {
       onSummaryError: (error) => printError('警告：会话总结失败', error)
     })
     const memoryService = memory
+    const weixin = new WeixinRuntime(weixinReply({
+      memory, llm,
+      contextTokens: () => profiles.contextTokens(),
+      getApiKey: () => searchConfig.getTavilyKey(),
+      getProxy: () => searchConfig.getProxy()
+    }))
+    await weixin.initialize()
     const commandJudge = createLlmCommandJudge({ llm })
     // 手机转交的桥接在本进程内运行，由界面上的开关控制；任务在当前会话的工作区里执行
     let workspaceDirectory = async (): Promise<string> => process.cwd()
@@ -64,6 +73,7 @@ async function main(): Promise<void> {
     })
     runtime = await createUiRuntime({
       disableTeam: true,
+      weixin,
       memory: memoryService,
       llmProfiles: profiles,
       onLeadSaved: () => { llm.set(profiles.buildLeadClient()) },

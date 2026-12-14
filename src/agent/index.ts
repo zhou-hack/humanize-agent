@@ -66,7 +66,7 @@ export interface Interjection {
 
 export interface AgentOptions {
   /** 省略表示成员模式：不读写主会话，对话只保留在本次运行的内存里。 */
-  memory?: MemoryService
+  memory?: Pick<MemoryService, 'initialize' | 'startConversation' | 'recordMessage' | 'store' | 'growth' | 'getInitializationContext'>
   llm: LlmClient
   registry: ToolRegistry
   executor: ToolExecutor

@@ -29,6 +29,7 @@ import type { SearchConfig } from './search_settings.js'
 import { RelayRuntimeError } from './relay_runtime.js'
 import type { RelayRuntime } from './relay_runtime.js'
 import type { RelaySettings } from './relay_settings.js'
+import type { WeixinRuntime } from '../../weixin/runtime.js'
 import { FolderDialogUnavailableError, pickFolder } from './folder_dialog.js'
 
 const DEFAULT_STATIC_ROOT = fileURLToPath(new URL('../web/', import.meta.url))
@@ -56,6 +57,7 @@ export interface UiRuntimeOptions {
   /** 模型设置保存后调用：把新的主管客户端装到运行期客户端上。 */
   onLeadSaved?: () => void
   searchConfig?: Pick<SearchConfig, 'view' | 'update'>
+  weixin?: WeixinRuntime
   /** 提供后启用「手机转交」接口：Relay 地址设置，以及在界面里开启、关闭桥接。 */
   relay?: Pick<RelayRuntime, 'view' | 'start' | 'stop' | 'unpair'> & { settings: RelaySettings }
   /** 电脑界面续聊的同步记录；缺省写入 src/data/computer-sync.json。 */
@@ -210,6 +212,34 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
   const server = createServer(async (request, response) => {
     try {
       const url = new URL(request.url ?? '/', 'http://127.0.0.1')
+      if (url.pathname === '/api/weixin' && options.weixin) {
+        response.setHeader('Cache-Control', 'no-store')
+        const local = /^(?:127\.0\.0\.1|localhost)(?::\d+)?$/i
+        if (!local.test(request.headers.host ?? '') ||
+            (request.headers.origin && !local.test(request.headers.origin.replace(/^http:\/\//, '')))) {
+          throw new HttpError(403, '微信设置仅允许本机访问')
+        }
+        if (request.method === 'GET') {
+          sendJson(response, 200, options.weixin.view())
+          return
+        }
+        if (request.method === 'POST') {
+          const { action, code } = await readJson(request)
+          if (action === 'start' && options.llmProfiles && !options.llmProfiles.leadView().configured) {
+            throw new HttpError(409, '请先在模型设置中配置模型')
+          }
+          try {
+            sendJson(response, 200, await options.weixin.action(action, code))
+          } catch (error) {
+            throw new HttpError(400, (error as NodeJS.ErrnoException).code ? '无法更新本机微信配置' : (error as Error).message)
+          }
+          return
+        }
+      }
+      if (options.weixin?.busy && request.method !== 'GET' &&
+          /^\/api\/(?:history\/|chat\/open\/|settings\/(?:llm|team)$|workspace$|permission$|bridge\/runs$)/.test(url.pathname)) {
+        throw new HttpError(409, '正在回复微信消息，请稍后再试')
+      }
       if (options.disableTeam && /^\/api\/(?:team-mode|team\/(?:channel|messages)|settings\/team|history\/[^/]+\/team)$/.test(url.pathname)) {
         throw new HttpError(404, '多 Agent 模式已暂停')
       }
@@ -313,7 +343,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
           throw new HttpError(400, '历史会话 ID 无效')
         }
         const body = request.method === 'PATCH' ? await readJson(request) : null
-        if (active || runStarting || bridgeRun || bridgeStarting || archiving) {
+        if (active || runStarting || bridgeRun || bridgeStarting || archiving || options.weixin?.busy) {
           throw new HttpError(409, '任务执行期间不能管理对话')
         }
         if (body && body.archived === undefined) {
@@ -732,6 +762,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
       rejectBridgeInteractions()
       // 进程内运行的桥接随之停止，正在执行的手机任务会被中止
       await options.relay?.stop()
+      await options.weixin?.stop()
       server.closeAllConnections()
       await new Promise<void>((resolve, reject) => {
         server.close((error) => {
