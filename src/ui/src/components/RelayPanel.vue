@@ -45,7 +45,9 @@ const paired = computed(() => Boolean(state.value?.paired))
 
 // 配对码的剩余时间每秒更新；二维码过期后由桥接自动换新的
 let clock
-watch(() => props.open, async (open) => {
+watch(() => props.open, async (open, previous, onCleanup) => {
+  let cancelled = false
+  onCleanup(() => { cancelled = true })
   clearInterval(clock)
   if (!open) { state.value = null; return }
   error.value = ''
@@ -62,7 +64,7 @@ watch(() => props.open, async (open) => {
     loading.value = false
   }
   await refresh()
-  clock = setInterval(() => { void refresh() }, REFRESH_MS)
+  if (!cancelled) clock = setInterval(() => { void refresh() }, REFRESH_MS)
 }, { immediate: true })
 onBeforeUnmount(() => clearInterval(clock))
 
@@ -119,7 +121,7 @@ function unpair() {
 <template>
   <div class="relay">
     <div class="field">
-      <span class="field-l">手机转交</span>
+      <span class="field-l">Agent Relay</span>
       <div class="relay-status">
         <i class="relay-dot" :class="status.tone"></i>
         <span>{{ status.label }}</span>

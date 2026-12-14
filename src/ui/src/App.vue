@@ -5,7 +5,7 @@ import SideBar from './components/SideBar.vue'
 import ChatPane from './components/ChatPane.vue'
 import TraceDrawer from './components/TraceDrawer.vue'
 import SearchModal from './components/SearchModal.vue'
-import SettingsDialog from './components/SettingsDialog.vue'
+import SettingsPage from './components/SettingsPage.vue'
 import ToastMessage from './components/ToastMessage.vue'
 import { useAgentRun } from './composables/useAgentRun'
 import { replayAgents, replayChannel } from './teamReplay'
@@ -33,7 +33,20 @@ function openGrowth(section = 'records') {
   growthOpen.value = true
 }
 const searchOpen = ref(false)
-const settingsOpen = ref(false)
+const settingsRoute = () => location.hash.match(/^#\/settings(?:\/(model|search|weixin|relay))?$/)
+const settingsTab = ref('')
+const settingsOpen = computed(() => Boolean(settingsTab.value))
+function openSettings(tab = 'model') {
+  const method = settingsOpen.value ? 'replaceState' : 'pushState'
+  const state = settingsOpen.value ? window.history.state : { returnToChat: true }
+  window.history[method](state, '', '#/settings/' + tab)
+  settingsTab.value = tab
+}
+function closeSettings() {
+  settingsTab.value = ''
+  if (window.history.state?.returnToChat) window.history.back()
+  else window.history.replaceState(null, '', urlId.value ? '#/' + encodeURIComponent(urlId.value) : location.pathname + location.search)
+}
 const firstRun = ref(false)
 const chatPane = ref(null)
 
@@ -96,7 +109,7 @@ const groups = computed(() => {
     if (!group.archived) group.latest = Math.max(group.latest, conversation.last_message_at)
     group.items.push({
       id: conversation.id,
-      title: conversation.title || '未命名对话',
+      title: conversation.title || (conversation.source === 'weixin' ? '微信对话' : '未命名对话'),
       time: formatDay(conversation.last_message_at),
       fromPhone: conversation.source === 'phone',
       live: false,
@@ -157,6 +170,14 @@ const urlId = computed(() => viewingHistory.value
   : hasLive.value ? conversationId.value ?? '' : '')
 
 async function openFromHash(initial = false) {
+  const route = settingsRoute()
+  settingsTab.value = route ? route[1] || 'model' : ''
+  if (route) {
+    if (initial && conversationId.value && !hasLive.value) {
+      await guard(() => restoreConversation(conversationId.value), '恢复对话失败')
+    }
+    return
+  }
   const id = idFromHash()
   // 没有 hash：首次进入默认回到服务端的当前对话
   const target = id || (initial ? conversationId.value ?? '' : '')
@@ -182,7 +203,7 @@ async function openFromHash(initial = false) {
 }
 
 watch(urlId, (id) => {
-  if (!initialized || id === idFromHash()) return
+  if (!initialized || settingsOpen.value || id === idFromHash()) return
   const url = id ? `#/${encodeURIComponent(id)}` : location.pathname + location.search
   window.history.replaceState(null, '', url)
 })
@@ -199,17 +220,15 @@ onMounted(async () => {
   window.addEventListener('keydown', onShortcut)
   window.addEventListener('hashchange', onHashChange)
   await guard(initialize, '连接 Agent 失败')
-  if (!model.value) {
-    firstRun.value = true
-    settingsOpen.value = true
-  }
+  firstRun.value = !model.value
   await history.load()
   await openFromHash(true)
   initialized = true
   // 每 1 秒重新读取对话列表：手机发来的新对话、别处新建的对话会自动出现
   historyTimer = setInterval(() => { void history.load() }, 1000)
   const id = urlId.value
-  if (id && id !== idFromHash()) window.history.replaceState(null, '', `#/${encodeURIComponent(id)}`)
+  if (!settingsOpen.value && id && id !== idFromHash()) window.history.replaceState(null, '', `#/${encodeURIComponent(id)}`)
+  if (firstRun.value && !settingsOpen.value) openSettings()
   void offerGrowthSetup()
 })
 onBeforeUnmount(() => {
@@ -219,6 +238,10 @@ onBeforeUnmount(() => {
 })
 
 function onShortcut(event) {
+  if (settingsOpen.value) {
+    if (event.key === 'Escape') closeSettings()
+    return
+  }
   if (growthOpen.value) return
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
@@ -377,6 +400,7 @@ async function handleHistoryAction(conversation, action) {
 
 <template>
   <div
+    v-show="!settingsOpen"
     class="app"
     :data-side="sideClosed ? 'closed' : 'open'"
     :data-trace="traceOpen && traceShown ? 'open' : 'closed'">
@@ -404,7 +428,7 @@ async function handleHistoryAction(conversation, action) {
         @manage="handleHistoryAction"
         @sort="history.setSort"
         @theme="toggleTheme"
-        @settings="settingsOpen = true"
+        @settings="openSettings()"
         @team-mode="handleTeamMode"
         @more="history.load({ append: true })"
         @retry="history.load()" />
@@ -443,7 +467,7 @@ async function handleHistoryAction(conversation, action) {
       @select-workspace="handleWorkspace"
       @history-more="history.loadMessages(true)"
       @history-retry="history.loadMessages(false)"
-      @open-relay="settingsOpen = true" />
+      @open-relay="openSettings('relay')" />
 
     <aside class="trace">
       <TraceDrawer
@@ -468,13 +492,16 @@ async function handleHistoryAction(conversation, action) {
       @close="searchOpen = false"
       @open="openHistory"
       @more="history.load({ append: true })" />
-    <SettingsDialog
-      :open="settingsOpen"
-      :running="running"
-      :first-run="firstRun"
-      @close="settingsOpen = false"
-      @saved="onSettingsSaved"
-      @relay-changed="onRelayChanged" />
-    <ToastMessage :text="toastText" />
   </div>
+  <SettingsPage
+    v-if="settingsOpen"
+    :tab="settingsTab"
+    :running="running || phoneRunning"
+    :first-run="firstRun"
+    @navigate="openSettings"
+    @close="closeSettings"
+    @saved="onSettingsSaved"
+    @notice="showToast"
+    @relay-changed="onRelayChanged" />
+  <ToastMessage :text="toastText" />
 </template>

@@ -1,13 +1,27 @@
 <script setup>
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import EncoLogo from './EncoLogo.vue'
+import WeixinPanel from './WeixinPanel.vue'
 import RelayPanel from './RelayPanel.vue'
 import {
   getLlmSettings, getSearchSettings, getTeamSettings, probeLlmSettings,
   saveLlmSettings, saveSearchSettings, saveTeamSettings
 } from '../api'
 
-const props = defineProps({ open: Boolean, running: Boolean, firstRun: Boolean })
-const emit = defineEmits(['close', 'saved', 'relay-changed'])
+const props = defineProps({ tab: String, running: Boolean, firstRun: Boolean })
+const emit = defineEmits(['close', 'saved', 'relay-changed', 'navigate', 'notice'])
+const sections = [
+  { id: 'model', title: '模型设置', icon: 'M12 2 3 7v10l9 5 9-5V7z M3 7l9 5 9-5 M12 12v10' },
+  { id: 'search', title: '网页搜索', icon: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6' },
+  { id: 'weixin', title: '微信', icon: 'M10 16H8l-4 2 1-3a7 7 0 0 1-3-5c0-4 4-7 8-7s8 3 8 7 M22 15a6 5 0 1 0-6 5l4 1-1-2a6 5 0 0 0 3-4Z' },
+  { id: 'relay', title: '手机转交', icon: 'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2 M11 18h2' }
+]
+const heading = ref(null)
+watch(() => props.tab, async () => {
+  await nextTick()
+  heading.value?.focus({ preventScroll: true })
+  heading.value?.closest('main')?.scrollTo(0, 0)
+}, { immediate: true })
 
 const PROVIDERS = [
   { id: 'anthropic', label: 'Anthropic' },
@@ -59,7 +73,7 @@ const saving = ref(false)
 const probing = ref(false)
 const probeResult = ref(null)
 const error = ref('')
-const modelInput = ref(null)
+const searchError = ref('')
 
 // 团队：成员模型档案。主表单编辑的是主管档案，这里管理其它档案。
 const team = ref(null)
@@ -111,25 +125,19 @@ const keyPlaceholder = computed(() => {
   }
   return form.provider === 'openai' ? 'sk-…' : 'sk-ant-…'
 })
-const canSave = computed(() => !props.running && !saving.value && !loading.value && form.model.trim().length > 0)
+const canSave = computed(() => !props.running && !saving.value && !probing.value && !loading.value && form.model.trim().length > 0)
 const canProbe = computed(() => !props.running && !probing.value && !saving.value && !loading.value && form.model.trim().length > 0)
 
 // 改动表单后，上一次的探测结果就不再适用
 watch(form, () => { probeResult.value = null })
 
-watch(() => props.open, async (open) => {
-  if (!open) return
-  error.value = ''
-  form.apiKey = ''
-  tavilyKey.value = ''
-  clearTavily.value = false
-  teamError.value = ''
-  teamProbe.value = null
-  adding.value = false
-  armedId.value = ''
+onMounted(async () => {
   loading.value = true
   try {
-    searchInfo.value = await getSearchSettings().catch(() => null)
+    searchInfo.value = await getSearchSettings().catch(err => {
+      searchError.value = err.message
+      return null
+    })
     searchProxy.value = searchInfo.value?.proxy ?? ''
     // team.value = await getTeamSettings().catch(() => null)
     info.value = await getLlmSettings()
@@ -146,8 +154,6 @@ watch(() => props.open, async (open) => {
   } finally {
     loading.value = false
   }
-  await nextTick()
-  modelInput.value?.focus()
 })
 
 async function save() {
@@ -157,15 +163,31 @@ async function save() {
   try {
     const view = await saveLlmSettings(payload())
     info.value = view
+    form.apiKey = ''
+    if (props.firstRun) emit('close')
+    emit('saved', view)
+  } catch (err) {
+    error.value = err.message
+  } finally {
+    saving.value = false
+  }
+}
+
+async function saveSearch() {
+  if (saving.value || loading.value || props.running) return
+  saving.value = true
+  searchError.value = ''
+  try {
     const typed = tavilyKey.value.trim()
     const update = {}
     if (typed || clearTavily.value) update.tavilyApiKey = clearTavily.value ? '' : typed
     if (searchProxy.value.trim() !== (searchInfo.value?.proxy ?? '')) update.proxy = searchProxy.value.trim()
     if (Object.keys(update).length) searchInfo.value = await saveSearchSettings(update)
-    emit('saved', view)
-    emit('close')
+    tavilyKey.value = ''
+    clearTavily.value = false
+    emit('notice', '搜索设置已保存')
   } catch (err) {
-    error.value = err.message
+    searchError.value = err.message
   } finally {
     saving.value = false
   }
@@ -350,16 +372,31 @@ const testDraft = () => testProfile({
 </script>
 
 <template>
-  <Teleport to="body">
-    <Transition name="fade">
-      <div v-if="open" class="modal" @pointerdown.self="emit('close')" @keydown.esc="emit('close')">
-        <form class="dlg" role="dialog" aria-modal="true" aria-label="模型设置" @submit.prevent="save">
-          <header class="dlg-head">
-            <h2>模型设置</h2>
-            <button type="button" class="ib" title="关闭" aria-label="关闭" @click="emit('close')">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
-            </button>
-          </header>
+  <div class="settings-page">
+    <aside class="settings-side">
+      <div class="settings-top">
+        <EncoLogo />
+        <button class="settings-back" @click="emit('close')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+          返回对话
+        </button>
+      </div>
+      <nav aria-label="设置">
+        <template v-for="(section, i) in sections" :key="section.id">
+          <p v-if="i === 0 || i === 2">{{ i === 0 ? '通用' : '消息渠道' }}</p>
+          <button :aria-current="tab === section.id ? 'page' : undefined" :disabled="saving"
+            @click="emit('navigate', section.id)">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path :d="section.icon"/></svg>
+            {{ section.title }}
+          </button>
+        </template>
+      </nav>
+    </aside>
+    <main>
+      <div class="settings-content">
+        <p class="settings-kicker">设置</p>
+        <h1 ref="heading" tabindex="-1">{{ sections.find(item => item.id === tab)?.title }}</h1>
+        <form v-if="tab === 'model'" class="settings-card" @submit.prevent="save">
           <p v-if="firstRun && !info?.configured" class="dlg-note warn">请先配置模型。</p>
 
           <div class="field">
@@ -378,7 +415,7 @@ const testDraft = () => testProfile({
 
           <label class="field">
             <span class="field-l">模型名</span>
-            <input ref="modelInput" v-model="form.model" class="tx" maxlength="200" placeholder="例如 claude-sonnet-4 / gpt-5" autocomplete="off">
+            <input v-model="form.model" class="tx" maxlength="200" placeholder="例如 claude-sonnet-4 / gpt-5" autocomplete="off">
           </label>
 
           <label class="field">
@@ -528,8 +565,30 @@ const testDraft = () => testProfile({
             <div v-if="teamError" class="q-err">{{ teamError }}</div>
           </div>
 
+          <div v-if="probing" class="probe">正在测试…</div>
+          <div v-else-if="probeResult?.ok" class="probe ok">
+            <b>可用</b>
+            <span v-if="probeResult.model">{{ probeResult.model }}</span>
+            <span>{{ probeLine }}</span>
+            <span v-if="probeResult.reply">回复：{{ probeResult.reply }}</span>
+          </div>
+          <div v-else-if="probeResult" class="probe err">
+            <b>不可用</b>
+            <span>{{ probeResult.error.message }}<template v-if="probeResult.error.status">（HTTP {{ probeResult.error.status }}）</template></span>
+            <span v-if="probeResult.error.hint">{{ probeResult.error.hint }}</span>
+            <pre v-if="probeResult.error.detail" class="sys-detail">{{ probeResult.error.detail }}</pre>
+          </div>
+          <div v-if="error" class="q-err">{{ error }}</div>
+          <div v-if="running" class="field-h">任务运行中，暂不可修改。</div>
+
+          <footer class="dlg-foot">
+            <button type="button" class="btn probe-btn" :disabled="!canProbe" @click="probe">{{ probing ? '测试中…' : '测试连接' }}</button>
+            <button type="submit" class="btn pri" :disabled="!canSave">{{ saving ? '正在保存…' : '保存并生效' }}</button>
+          </footer>
+        </form>
+        <form v-else-if="tab === 'search'" class="settings-card" @submit.prevent="saveSearch">
           <label class="field">
-            <span class="field-l">网页搜索</span>
+            <span class="field-l">Tavily API Key</span>
             <div class="inline-row">
               <input v-model="tavilyKey" class="tx" type="password" :placeholder="tavilyPlaceholder" :disabled="clearTavily" autocomplete="new-password">
               <button
@@ -550,32 +609,14 @@ const testDraft = () => testProfile({
             <span class="field-h">只用于网页搜索（Tavily 与 Bing），不影响模型请求。国内访问 Tavily 通常需要代理</span>
           </label>
 
-          <!-- 手机转交：Relay 地址、开启与关闭、扫码配对。这部分单独保存，不随下面的「保存并生效」 -->
-          <RelayPanel :open="open" @changed="view => emit('relay-changed', view)" />
-
-          <div v-if="probing" class="probe">正在测试…</div>
-          <div v-else-if="probeResult?.ok" class="probe ok">
-            <b>可用</b>
-            <span v-if="probeResult.model">{{ probeResult.model }}</span>
-            <span>{{ probeLine }}</span>
-            <span v-if="probeResult.reply">回复：{{ probeResult.reply }}</span>
-          </div>
-          <div v-else-if="probeResult" class="probe err">
-            <b>不可用</b>
-            <span>{{ probeResult.error.message }}<template v-if="probeResult.error.status">（HTTP {{ probeResult.error.status }}）</template></span>
-            <span v-if="probeResult.error.hint">{{ probeResult.error.hint }}</span>
-            <pre v-if="probeResult.error.detail" class="sys-detail">{{ probeResult.error.detail }}</pre>
-          </div>
-          <div v-if="error" class="q-err">{{ error }}</div>
-          <div v-if="running" class="field-h">任务运行中，暂不可修改。</div>
-
+          <p v-if="searchError" class="q-err">{{ searchError }}</p>
           <footer class="dlg-foot">
-            <button type="button" class="btn probe-btn" :disabled="!canProbe" @click="probe">{{ probing ? '测试中…' : '测试连接' }}</button>
-            <button type="button" class="btn" @click="emit('close')">取消</button>
-            <button type="submit" class="btn pri" :disabled="!canSave">{{ saving ? '正在保存…' : '保存并生效' }}</button>
+            <button type="submit" class="btn pri" :disabled="loading || saving || running">{{ saving ? '正在保存…' : '保存并生效' }}</button>
           </footer>
         </form>
+        <WeixinPanel v-else-if="tab === 'weixin'" />
+        <RelayPanel v-else class="settings-card" open @changed="view => emit('relay-changed', view)" />
       </div>
-    </Transition>
-  </Teleport>
+    </main>
+  </div>
 </template>

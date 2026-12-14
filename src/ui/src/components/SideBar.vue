@@ -186,6 +186,7 @@ function cancelRename() {
               <i v-if="item.live" class="live" :class="{ idle: !running }"></i>
               <template v-else>
                 <span v-if="item.fromPhone" class="from-phone" title="这条对话由手机上的任务发起">来自手机</span>
+                <span v-else-if="item.conversation?.source === 'weixin'" class="from-phone">微信</span>
                 <small>{{ item.time }}</small>
               </template>
               <button v-if="item.conversation" class="more" title="更多" aria-label="更多"
@@ -205,7 +206,7 @@ function cancelRename() {
     <div class="side-foot">
       <span class="me">本机工作区</span>
       <span class="grow"></span>
-      <button class="ib" title="模型设置" aria-label="模型设置" @click="emit('settings')">
+      <button class="ib" title="设置" aria-label="设置" @click="emit('settings')">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
       </button>
       <button class="ib" title="切换深浅色" aria-label="切换深浅色" @click="emit('theme')">
