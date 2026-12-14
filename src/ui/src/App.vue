@@ -10,6 +10,7 @@ import ToastMessage from './components/ToastMessage.vue'
 import { useAgentRun } from './composables/useAgentRun'
 import { replayAgents, replayChannel } from './teamReplay'
 import { useHistory, baseName, formatDay } from './composables/useHistory'
+import { useChatPanels } from './composables/useChatPanels'
 import { useTheme } from './composables/useTheme'
 import { useToast } from './composables/useToast'
 import { getJson } from './api'
@@ -24,8 +25,12 @@ const history = useHistory()
 const { toggleTheme } = useTheme()
 const { text: toastText, show: showToast } = useToast()
 
-const sideClosed = ref(window.matchMedia('(max-width:860px)').matches)
-const traceOpen = ref(false)
+const { sideClosed, traceOpen, drawer, closeDrawer, dispose } = useChatPanels(window.matchMedia('(max-width:860px)'))
+const panelRoot = ref(null)
+watch(drawer, (panel, previous) => {
+  const target = panel ? '.' + panel + ' .ib' : previous === 'side' ? '.head .ib' : '.head .trace-toggle'
+  panelRoot.value?.querySelector(target)?.focus({ preventScroll: true })
+}, { flush: 'post' })
 const growthOpen = ref(false)
 const growthSection = ref('records')
 function openGrowth(section = 'records') {
@@ -47,6 +52,7 @@ function closeSettings() {
   if (window.history.state?.returnToChat) window.history.back()
   else window.history.replaceState(null, '', urlId.value ? '#/' + encodeURIComponent(urlId.value) : location.pathname + location.search)
 }
+watch([settingsOpen, growthOpen, searchOpen, () => history.selected.value?.id], closeDrawer)
 const firstRun = ref(false)
 const chatPane = ref(null)
 
@@ -236,6 +242,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onShortcut)
   window.removeEventListener('hashchange', onHashChange)
   clearInterval(historyTimer)
+  dispose()
 })
 
 function onShortcut(event) {
@@ -244,6 +251,7 @@ function onShortcut(event) {
     return
   }
   if (growthOpen.value) return
+  if (event.key === 'Escape' && !event.defaultPrevented && !searchOpen.value) closeDrawer()
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
     searchOpen.value = !searchOpen.value
@@ -303,6 +311,7 @@ function handleRetry(id) {
 }
 
 async function startNew(path) {
+  closeDrawer()
   history.close()
   if (!hasLive.value) {
     if (path && normalize(path) !== normalize(workspace.value)) {
@@ -331,7 +340,6 @@ async function forkFromHistory() {
 async function draftGrowth(text) {
   growthOpen.value = false
   history.close()
-  if (window.matchMedia('(max-width:860px)').matches) sideClosed.value = true
   await nextTick()
   chatPane.value?.append(text)
 }
@@ -342,7 +350,6 @@ async function openGrowthSource(id) {
     return
   }
   growthOpen.value = false
-  if (window.matchMedia('(max-width:860px)').matches) sideClosed.value = true
   await guard(() => history.openById(id), '读取来源对话失败')
 }
 
@@ -352,12 +359,15 @@ async function openHistory(conversation) {
     showToast('任务运行期间不能查看历史对话')
     return
   }
+  closeDrawer()
   searchOpen.value = false
   await history.open(conversation)
 }
 
 function openLive() {
-  if (!newChatBusy.value) history.close()
+  if (newChatBusy.value) return
+  closeDrawer()
+  history.close()
 }
 
 async function handleWorkspace(path) {
@@ -403,9 +413,11 @@ async function handleHistoryAction(conversation, action) {
   <div
     v-show="!settingsOpen"
     v-page-motion="!settingsOpen"
+    ref="panelRoot"
     class="app"
     :data-side="sideClosed ? 'closed' : 'open'"
     :data-trace="traceOpen && traceShown ? 'open' : 'closed'">
+    <div v-if="drawer" class="drawer-shade" aria-hidden="true" @click="closeDrawer" />
     <aside class="side" :inert="sideClosed">
       <SideBar
         :groups="groups"
@@ -438,6 +450,7 @@ async function handleHistoryAction(conversation, action) {
 
     <ChatPane
       ref="chatPane"
+      :inert="Boolean(drawer)"
       :view="view"
       :title="title"
       :msgs="shownMsgs"
@@ -472,7 +485,7 @@ async function handleHistoryAction(conversation, action) {
       @history-retry="history.loadMessages(false)"
       @open-relay="openSettings('relay')" />
 
-    <aside class="trace">
+    <aside class="trace" :inert="!traceOpen || !traceShown">
       <TraceDrawer
         v-if="view === 'history'"
         :key="history.selected.value?.id"

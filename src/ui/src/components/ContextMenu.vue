@@ -37,7 +37,10 @@ function onPointerDown(event) {
   if (props.open && el.value && !el.value.contains(event.target)) emit('close')
 }
 function onKeyDown(event) {
-  if (props.open && event.key === 'Escape') emit('close')
+  if (props.open && event.key === 'Escape') {
+    event.preventDefault()
+    emit('close')
+  }
 }
 onMounted(() => {
   document.addEventListener('pointerdown', onPointerDown, true)

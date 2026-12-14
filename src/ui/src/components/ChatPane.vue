@@ -177,7 +177,7 @@ defineExpose({
         <GrowthIcon name="review" />本周打卡
       </button>
       <button v-if="view === 'history'" class="ghost" :disabled="composer.busy" title="基于此对话开启新对话" @click="emit('fork')">引用到新对话</button>
-      <button v-if="view === 'chat' || traceAvailable" class="ghost" :class="{ on: traceOpen }" @click="emit('toggle-trace')">
+      <button v-if="view === 'chat' || traceAvailable" class="ghost trace-toggle" :aria-expanded="traceOpen" :class="{ on: traceOpen }" @click="emit('toggle-trace')">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h6"/></svg>
         {{ view === 'chat' ? '执行轨迹' : '团队回看' }}
       </button>
