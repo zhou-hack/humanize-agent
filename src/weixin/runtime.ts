@@ -252,8 +252,8 @@ export class WeixinRuntime {
         : await this.handler.load()
       signal.throwIfAborted()
       const file = handlers.parseFileRequest(text)
-      const sendAttachment: SendAttachment = async (name, bytes) => {
-        await this.client.sendFile(account, context, 'enco-' + randomUUID(), name, bytes, signal)
+      const sendAttachment: SendAttachment = async (name, bytes, kind) => {
+        await this.client.sendFile(account, context, 'enco-' + randomUUID(), name, bytes, signal, kind)
       }
       let answer: string
       if (file !== undefined) {

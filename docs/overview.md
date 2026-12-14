@@ -136,6 +136,8 @@ Web UI 使用独立的 `#/settings/model`、`#/settings/search`、`#/settings/we
 
 `reply.ts` 将扫码本人私聊送入独立的 enco 对话，沿用模型和成长账本，每轮从 `CliSession.workspaceAccess()` 取得网页当前目录对应的文件、命令工具、权限说明和共享写锁。执行前持久化消息去重标记，避免重试导致重复写入。微信来源不参与网页默认会话选择。网页接手续聊、归档或删除后，下一次微信消息另开一条。协议参考[腾讯文档](https://github.com/Tencent/openclaw-weixin/blob/main/docs/protocol_zh_CN.md)。
 
+`send_weixin_file` 按扩展名或 `kind` 选择图片、视频、语音或普通附件。`ilink.ts` 分别设置上传媒体类型和消息项类型。`voice.ts` 使用 `silk-wasm` 编解码，Windows 上另提供 `send_weixin_voice` 文字合成工具，语音服务通过标准输入接收数据。语音与附件共享单轮发送限制。
+
 微信命令固定使用 `workspace` 工具和权限提示，共用网页工作目录与写锁。网页切换为 `approval` 时独立构建网页工具，微信不接收人工审批回调。自动审核判定为危险或审核失败时直接拒绝。
 
 ### 记忆

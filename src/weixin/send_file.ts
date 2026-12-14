@@ -3,8 +3,8 @@ import { open } from 'node:fs/promises'
 import { posix } from 'node:path'
 import { ToolError } from '../tools/tool_calling/errors.js'
 import { createWorkspace, resolveWorkspaceFile } from '../tools/tool_calling/file_tools/workspace.js'
-import { LoginExpired } from './ilink.js'
-export type SendAttachment = (name: string, bytes: Buffer) => Promise<void>
+import { LoginExpired, type MediaKind } from './ilink.js'
+export type SendAttachment = (name: string, bytes: Buffer, kind?: MediaKind) => Promise<void>
 
 const LIMIT = 20 * 1024 * 1024
 

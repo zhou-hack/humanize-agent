@@ -1,4 +1,8 @@
 import { createCipheriv, createHash, randomBytes } from 'node:crypto'
+import { voiceData } from './voice.js'
+
+const uploadTypes = { image: 1, video: 2, file: 3, voice: 4 }
+export type MediaKind = keyof typeof uploadTypes
 
 const BASE = 'https://ilinkai.weixin.qq.com'
 const CDN_UPLOAD = 'https://novac2c.cdn.weixin.qq.com/c2c/upload'
@@ -107,14 +111,16 @@ export class ILinkClient {
     return this.sendItem(account, context, id, { type: 1, text_item: { text } }, signal)
   }
 
-  async sendFile(account: Account, context: string, id: string, name: string, bytes: Buffer, signal: AbortSignal) {
+  async sendFile(account: Account, context: string, id: string, name: string, bytes: Buffer, signal: AbortSignal, kind: MediaKind = 'file') {
+    const voice = kind === 'voice' ? await voiceData(bytes) : undefined
+    if (voice) bytes = voice.bytes
     const key = randomBytes(16)
     const filekey = randomBytes(16).toString('hex')
     const cipher = createCipheriv('aes-128-ecb', key, null)
     const encrypted = Buffer.concat([cipher.update(bytes), cipher.final()])
     const upload = await this.call<{ upload_full_url?: string; upload_param?: string }>(
       account.base, 'getuploadurl', signal, 15000, {
-        filekey, media_type: 3, to_user_id: account.user, rawsize: bytes.length,
+        filekey, media_type: uploadTypes[kind], to_user_id: account.user, rawsize: bytes.length,
         rawfilemd5: createHash('md5').update(bytes).digest('hex'), filesize: encrypted.length,
         no_need_thumb: true, aeskey: key.toString('hex')
       }, account.token)
@@ -133,12 +139,14 @@ export class ILinkClient {
     })
     const download = response.headers.get('x-encrypted-param')?.trim()
     if (response.status !== 200 || !download) throw new Error('微信文件上传失败')
-    await this.sendItem(account, context, id, {
-      type: 4, file_item: {
-        file_name: name, len: String(bytes.length),
-        media: { encrypt_query_param: download, aes_key: Buffer.from(key.toString('hex')).toString('base64'), encrypt_type: 1 }
-      }
-    }, signal)
+    const media = { encrypt_query_param: download, aes_key: Buffer.from(key.toString('hex')).toString('base64'), encrypt_type: 1 }
+    const items = {
+      image: { type: 2, image_item: { media, mid_size: encrypted.length } },
+      voice: { type: 3, voice_item: { media, encode_type: 6, playtime: voice?.duration } },
+      file: { type: 4, file_item: { media, file_name: name, len: String(bytes.length) } },
+      video: { type: 5, video_item: { media, video_size: encrypted.length } }
+    }
+    await this.sendItem(account, context, id, items[kind], signal)
   }
 
   private sendItem(account: Account, context: string, id: string, item: Record<string, unknown>, signal: AbortSignal) {
