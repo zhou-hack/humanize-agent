@@ -4,9 +4,12 @@ import { createWorkspace, resolveWorkspaceDestination } from '../tools/tool_call
 import type { ToolDefinition } from '../tools/tool_calling/types.js'
 import { sendRequestedFile, type SendAttachment } from './send_file.js'
 import type { MediaKind } from './ilink.js'
+import type { GrowthService } from '../growth/index.js'
+import type { Period } from '../growth/review.js'
+import { formatReport } from './weekly.js'
 
 export function createAttachmentTools(
-  directory: string, signal: AbortSignal, sendAttachment: SendAttachment
+  directory: string, signal: AbortSignal, sendAttachment: SendAttachment, growth?: Pick<GrowthService, 'review'>
 ): ToolDefinition[] {
   let attempted = false
   const check = () => {
@@ -20,7 +23,7 @@ export function createAttachmentTools(
     else await sendAttachment(name, bytes)
   }
   const pathParam = { type: 'string', minLength: 1, maxLength: 4096 }
-  return [{
+  const tools: ToolDefinition[] = [{
     name: 'send_weixin_file',
     description: '将工作区文件发给微信本人，传相对路径。默认按扩展名识别图片、视频、SILK/WAV 语音，其余发文件。用户要原文件时指定 kind=file。',
     parameters: {
@@ -68,4 +71,25 @@ export function createAttachmentTools(
       return { path: file.relativePath, created: true }
     }
   }]
+  if (growth) tools.push({
+    name: 'send_growth_card',
+    description: '从用户当前成长账本生成图卡并发给微信本人。week 为本周成长周报，term 为本学期总结。仅发本次，不会订阅。',
+    parameters: {
+      type: 'object', properties: { period: { type: 'string', enum: ['week', 'term'] } },
+      required: ['period'], additionalProperties: false
+    },
+    effect: 'send',
+    timeoutMs: 85000,
+    untrustedResult: true,
+    handler: async args => {
+      check()
+      const report = growth.review((args as { period: Period }).period)
+      const summary = formatReport(report)
+      const { renderReviewCard } = await import('../growth/card.js')
+      const bytes = await renderReviewCard(report)
+      await deliver(report.title + '.png', bytes, 'image')
+      return { sent: true, summary }
+    }
+  })
+  return tools
 }
