@@ -212,6 +212,25 @@ export class WeixinRuntime {
     }
   }
 
+  private startTyping(account: Binding, context: string, signal: AbortSignal) {
+    const controller = new AbortController()
+    const active = AbortSignal.any([signal, controller.signal])
+    let ticket: string | undefined
+    // 输入提示与处理消息并行，票据失效或网络异常不影响正文。
+    const loop = async () => {
+      ticket = await this.client.typingTicket(account, context, active)
+      while (ticket && !active.aborted) {
+        await this.client.typing(account, ticket, 1, active)
+        await delay(5000, undefined, { signal: active })
+      }
+    }
+    void loop().catch(() => {})
+    return async () => {
+      controller.abort()
+      if (ticket) await this.client.typing(account, ticket, 2, AbortSignal.timeout(1500)).catch(() => {})
+    }
+  }
+
   private async handle(account: Binding, msg: Message, signal: AbortSignal) {
     if (msg.message_type !== 1 || msg.group_id || msg.from_user_id !== account.user || !msg.context_token) return
     const text = msg.item_list?.filter(item => item.type === 1).map(item => item.text_item?.text).join('\n').trim()
@@ -220,6 +239,7 @@ export class WeixinRuntime {
     if (account.seen.includes(key)) return
     this.detail = ''
     this.replying = true
+    const stopTyping = this.startTyping(account, msg.context_token, signal)
     try {
       // 工作区操作可能已经产生副作用。先记录消息，避免停机或回复发送失败后重复执行。
       account.seen = [...account.seen.slice(-99), key]
@@ -266,6 +286,7 @@ export class WeixinRuntime {
       if (error instanceof LoginExpired || signal.aborted) throw error
       this.detail = '上一条微信消息处理失败，请检查模型和网络后重新发送。'
     } finally {
+      await stopTyping()
       this.replying = false
     }
   }

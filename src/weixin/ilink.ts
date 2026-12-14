@@ -92,6 +92,17 @@ export class ILinkClient {
       { get_updates_buf: cursor }, account.token)
   }
 
+  async typingTicket(account: Account, context: string, signal: AbortSignal) {
+    const config = await this.call<{ typing_ticket?: string }>(account.base, 'getconfig', signal, 3000,
+      { ilink_user_id: account.user, context_token: context }, account.token)
+    return config.typing_ticket
+  }
+
+  typing(account: Account, ticket: string, status: 1 | 2, signal: AbortSignal) {
+    return this.call(account.base, 'sendtyping', signal, 3000,
+      { ilink_user_id: account.user, typing_ticket: ticket, status }, account.token)
+  }
+
   send(account: Account, context: string, id: string, text: string, signal: AbortSignal) {
     return this.sendItem(account, context, id, { type: 1, text_item: { text } }, signal)
   }
