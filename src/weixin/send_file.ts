@@ -22,7 +22,12 @@ export async function sendRequestedFile(
     signal.throwIfAborted()
     const workspace = await createWorkspace(directory())
     const file = await resolveWorkspaceFile(workspace, input)
-    if (file.relativePath.split('/').some(part =>
+    // 旧版仅在微信收件目录第一层给文件名加 UUID，其他路径保留完整原名。
+    const stored = posix.basename(file.relativePath)
+    const name = posix.dirname(file.relativePath) === 'inbox/weixin'
+      ? stored.replace(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}-(?=.)/iu, '')
+      : stored
+    if ([...file.relativePath.split('/'), name].some(part =>
       /^(?:\.env(?:\..*)?|\.git|\.ssh|credentials?|secrets?|llm-settings\.json|llm-profiles\.json|search-settings\.json|weixin\.json)$/iu.test(part)
       || /\.(?:pem|key|pfx|p12|db|sqlite3?)(?:[-.].*)?$/iu.test(part))) {
       return '这个路径可能包含凭证或本机数据，不能通过微信发送。'
@@ -45,7 +50,6 @@ export async function sendRequestedFile(
       }
       signal.throwIfAborted()
       const contents = bytes.subarray(0, length)
-      const name = posix.basename(file.relativePath)
       await send(name, contents)
       return '已发送附件：' + name
     } finally {

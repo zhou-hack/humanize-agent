@@ -21,6 +21,7 @@ function filename(item: MessageItem, mime?: string) {
   if (item.type === 5) return 'video.mp4'
   const name = basename((item.file_item?.file_name ?? '').replaceAll('\\', '/'))
     .replace(/[<>:"|?*\p{C}]/gu, '_').slice(-100).replace(/[. ]+$/u, '')
+  if (/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(name)) return '_' + name
   return name || 'file.bin'
 }
 
@@ -35,7 +36,9 @@ async function save(directory: string, name: string, data: Buffer, signal: Abort
     }
     await resolveWorkspaceDirectory(workspace, path)
   }
-  const file = await resolveWorkspaceDestination(workspace, 'inbox/weixin/' + randomUUID() + '-' + name)
+  const folder = await resolveWorkspaceDestination(workspace, 'inbox/weixin/' + randomUUID())
+  await mkdir(folder.absolutePath, { mode: 0o700 })
+  const file = await resolveWorkspaceDestination(workspace, folder.relativePath + '/' + name)
   await writeFile(file.absolutePath, data, { flag: 'wx', mode: 0o600, signal })
   return file.relativePath
 }
