@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { deleteHistory, getHistory, getHistoryMessages, getHistoryTeam, renameHistory, setHistoryArchived } from '../api'
 
+const LIST_FAILURE_LIMIT = 5
 const SORT_KEY = 'humanize-history-sort'
 
 function readSort() {
@@ -41,6 +42,7 @@ export function useHistory() {
   const messagesError = ref('')
   // 这个会话里的团队运行回放（成员、轨迹、评价、频道消息）；没有团队运行时为空
   const team = ref([])
+  let consecutiveFailures = 0
   let listRequest = 0
   let messageRequest = 0
   const calls = new Map()
@@ -49,7 +51,6 @@ export function useHistory() {
     if (loading.value) return
     const id = ++listRequest
     loading.value = true
-    error.value = ''
     try {
       const data = await getHistory(append ? nextBefore.value : null)
       if (id !== listRequest) return
@@ -71,8 +72,12 @@ export function useHistory() {
           await loadMessages(true, true)
         }
       }
-    } catch (err) {
-      if (id === listRequest) error.value = err.message
+      consecutiveFailures = 0
+      error.value = ''
+    } catch {
+      if (id !== listRequest) return
+      consecutiveFailures++
+      if (consecutiveFailures >= LIST_FAILURE_LIMIT) error.value = '后端连接失败，正在重连'
     } finally {
       if (id === listRequest) loading.value = false
     }
