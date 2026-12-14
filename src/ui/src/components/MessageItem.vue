@@ -80,7 +80,6 @@ function copyText(text) {
     <div v-if="msg.kind === 'user' && editing" class="msg-edit">
       <textarea ref="editor" v-model="draft" rows="1" @input="autoSize" @keydown="onEditKey"></textarea>
       <div class="edit-act">
-        <span class="edit-hint">Enter 发送并重新生成 · Esc 取消</span>
         <button class="btn" @click="editing = false">取消</button>
         <button class="btn pri" :disabled="!draft.trim()" @click="submitEdit">重新生成</button>
       </div>

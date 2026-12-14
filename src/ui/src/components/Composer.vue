@@ -259,7 +259,7 @@ defineExpose({
         <WorkspacePicker :open="openPop === 'ws'" :current="workspace" @select="pickWorkspace" @close="close('ws')" />
       </Popover>
 
-      <Popover :open="openPop === 'perm'" align="left" width="320px" @close="close('perm')">
+      <Popover :open="openPop === 'perm'" align="left" width="190px" @close="close('perm')">
         <template #trigger>
           <button class="chip" :class="{ open: openPop === 'perm' }" :disabled="locked || modeBusy" @click="toggle('perm')">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 4.5 3.2 7.8 8 9 4.8-1.2 8-4.5 8-9V6z"/></svg>
@@ -268,10 +268,9 @@ defineExpose({
           </button>
         </template>
         <div class="wsp">
-          <button v-for="item in MODES" :key="item.id" class="opt" :class="{ on: item.id === mode }" @click="pickMode(item.id)">
+          <button v-for="item in MODES" :title="item.desc" :key="item.id" class="opt" :class="{ on: item.id === mode }" @click="pickMode(item.id)">
             <span class="opt-main">
               <span class="nm">{{ item.label }}</span>
-              <span class="desc">{{ item.desc }}</span>
             </span>
             <svg class="ck" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>
           </button>

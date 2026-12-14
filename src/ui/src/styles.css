@@ -158,7 +158,6 @@ pre{margin:0}
 .home-tools .growth-icon{color:var(--accent-ink);background:var(--accent-soft);padding:8px;width:36px;height:36px;border-radius:11px}
 .home-tools button:nth-child(even) .growth-icon{color:var(--ok);background:var(--ok-soft)}
 .home-tools span{font-weight:500}
-.home-tools small{display:block;color:var(--muted);font-weight:400;font-size:12px;margin-top:1px}
 .home-links{display:flex;align-items:center;gap:12px;margin-top:26px;font-size:13px;color:var(--muted)}
 .home-links button:hover{color:var(--accent-ink);text-decoration:underline;text-underline-offset:4px}
 @container (max-width:700px){
@@ -247,7 +246,6 @@ pre{margin:0}
 .opt-main{display:flex;flex-direction:column;min-width:0;flex:1}
 .opt .nm{font-size:13.5px;font-weight:500}
 .opt .path{font-size:11.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.opt .desc{font-size:12px;color:var(--muted);line-height:1.45}
 .opt .ck{margin-left:auto;margin-top:3px;color:var(--accent);opacity:0;transform:scale(.6);transition:opacity .15s,transform .2s var(--ease-spring)}
 .opt.on .ck{opacity:1;transform:none}
 .sep{height:1px;background:var(--line);margin:6px 0}
@@ -263,13 +261,11 @@ pre{margin:0}
 /* ---------- 推理强度 ---------- */
 .eff{padding:14px 16px 16px}
 .rise{animation:rise-in .38s var(--ease-out) both;animation-delay:calc(var(--i,0) * 55ms)}
-.eff-head{position:relative;height:24px;text-align:center;overflow:hidden}
+.eff-head{margin-bottom:12px;position:relative;height:24px;text-align:center;overflow:hidden}
 .eff-name{font-size:15px;font-weight:600;color:var(--accent-ink);transition:color .25s}
 .eff[data-lv=ultra] .eff-name{color:var(--ultra)}
 .eff-reset{position:absolute;right:-6px;top:-2px;width:26px;height:26px;border-radius:7px;display:grid;place-items:center;color:var(--muted);transition:background-color .15s,transform .35s var(--ease-out)}
 .eff-reset:hover{background:var(--hover);color:var(--text);transform:rotate(-200deg)}
-.eff-subwrap{min-height:20px;margin:2px 0 12px;overflow:hidden}
-.eff-sub{text-align:center;font-size:12px;color:var(--muted);line-height:1.5}
 .roll-enter-active{transition:opacity .2s var(--ease-out),transform .26s var(--ease-spring)}
 .roll-leave-active{transition:opacity .12s,transform .14s ease-in}
 .roll-enter-from{opacity:0;transform:translateY(12px)}
@@ -321,7 +317,6 @@ pre{margin:0}
 .msg-edit{width:min(560px,100%);display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--line2);border-radius:16px;background:var(--card)}
 .msg-edit textarea{width:100%;max-height:240px;resize:none;border:0;outline:0;background:transparent;color:var(--text);font:inherit;line-height:1.6}
 .edit-act{display:flex;align-items:center;justify-content:flex-end;gap:8px}
-.edit-hint{margin-right:auto;font-size:12px;color:var(--muted)}
 .msg-u.q{display:flex;flex-direction:column;align-items:flex-end;background:transparent;border:1px dashed var(--line2);color:var(--muted)}
 .q-text{align-self:stretch}
 .q-act{display:flex;align-items:center;gap:10px;height:0;overflow:hidden;opacity:0;font-size:12px;transition:height .15s var(--ease-out),opacity .15s var(--ease-out),margin .15s var(--ease-out)}
@@ -561,10 +556,6 @@ pre{margin:0}
 .wx-icon{display:grid;place-items:center;width:48px;height:48px;border-radius:14px;background:var(--ok-soft);color:var(--ok)}
 .wx-scan{display:grid;justify-items:center;gap:12px;background:var(--bg);padding:20px 10px;border-radius:12px;font-size:13px}
 .wx-scan img{border-radius:8px;max-width:100%;height:auto;image-rendering:pixelated}
-.wx-notes{padding:8px 4px;font-size:13px}
-.wx-notes div{display:flex;gap:20px;border-bottom:1px solid var(--line);padding:16px 0}
-.wx-notes dt{flex:none;font-weight:500}
-.wx-notes dd{color:var(--muted);overflow-wrap:anywhere}
 @media(max-width:760px){
   .settings-page{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
   .settings-side{padding:10px 12px;border:0;border-bottom:1px solid var(--line)}
@@ -577,7 +568,6 @@ pre{margin:0}
   .settings-content h1{font-size:25px;margin:4px 0 14px}
   .settings-card{padding:18px 16px}
   .settings-card .btn{padding:8px 12px}
-  .wx-notes div{gap:12px}
 }
 .relay-status{display:flex;align-items:center;gap:8px;font-size:13.5px;flex-wrap:wrap}
 .relay-status .field-h{margin-left:auto}

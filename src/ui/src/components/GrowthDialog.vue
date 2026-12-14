@@ -142,7 +142,7 @@ function polygon(ratio) {
         </section>
         <template v-else>
           <p role="alert" v-if="error">{{ error }}</p>
-          <p role="status" v-if="pending">还有 {{ pending }} 条消息正在整理，完成后自动刷新。</p>
+          <p role="status" v-if="pending">还有 {{ pending }} 条消息正在整理</p>
           <p v-if="failed">{{ failed }} 条消息抽取失败，档案可能不完整。</p>
         </template>
         <fieldset v-if="!demo && records.length" class="growth-filter" :disabled="editing !== null">
@@ -168,7 +168,6 @@ function polygon(ratio) {
         <div v-if="events.length" class="growth-grid">
           <aside>
             <h3>技能证据</h3>
-            <p>按相关经历计数，不代表熟练度。</p>
             <svg v-if="axes.length >= 3" viewBox="0 0 300 236" role="img" :aria-label="'证据最多的六项技能，外圈为 ' + scale + ' 条'">
               <polygon v-for="r in [1, 2/3, 1/3]" :key="r" :points="polygon(r)" />
               <g v-for="(s,i) in axes" :key="s.name">

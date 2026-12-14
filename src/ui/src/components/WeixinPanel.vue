@@ -1,10 +1,9 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import qrcode from 'qrcode-generator'
-import { getJson, getState, postJson } from '../api'
+import { getJson, postJson } from '../api'
 
 const state = ref(null)
-const workspace = ref('')
 const error = ref('')
 const busy = ref(false)
 const pin = ref('')
@@ -36,12 +35,10 @@ async function refresh(action) {
   clearTimeout(timer)
   if (action) busy.value = true
   try {
-    const [next, web] = await Promise.all([
-      action ? postJson('/api/weixin', { action, code: action === 'verify' ? pin.value : undefined }) : getJson('/api/weixin'),
-      getState().catch(() => null)
-    ])
+    const next = action
+      ? await postJson('/api/weixin', { action, code: action === 'verify' ? pin.value : undefined })
+      : await getJson('/api/weixin')
     if (id !== sequence) return
-    if (web) workspace.value = web.workspace.current_directory
     state.value = next
     error.value = ''
     if (next.phase !== 'verify') pin.value = ''
@@ -79,7 +76,6 @@ onBeforeUnmount(() => { ++sequence; clearTimeout(timer) })
     </header>
     <p v-if="image" class="wx-scan">
       <img :src="image" width="196" height="196" alt="微信绑定二维码">
-      用本人微信扫一扫，在手机上确认
     </p>
     <form v-else-if="phase === 'verify'" @submit.prevent="refresh('verify')">
       <label class="field-l" for="wx-pin">输入微信上显示的验证码</label>
@@ -88,9 +84,6 @@ onBeforeUnmount(() => { ++sequence; clearTimeout(timer) })
         <button class="btn pri" :disabled="busy || !pin">验证</button>
       </div>
     </form>
-    <p v-else-if="phase === 'scanned'">请在手机微信上确认绑定。</p>
-    <p v-else-if="state?.paired">{{ active ? '在微信里给机器人发一条文字消息，就可以开始聊天。' : '确认是本人账号后，开启微信消息接收。' }}</p>
-    <p v-else>用本人微信扫码绑定，在微信里和 enco 聊学习、项目和近期目标。</p>
     <p v-if="error || state?.detail" class="q-err" role="alert">{{ error || state.detail }}</p>
     <div v-if="state" class="relay-actions">
       <button v-if="login || active" class="btn" :disabled="busy" @click="refresh('stop')">{{ login ? '取消绑定流程' : '停止接收' }}</button>
@@ -104,10 +97,4 @@ onBeforeUnmount(() => { ++sequence; clearTimeout(timer) })
       <button v-else class="btn pri" :disabled="busy" @click="refresh('login')">{{ phase === 'idle' ? '获取绑定二维码' : '重新获取二维码' }}</button>
     </div>
   </section>
-  <dl class="wx-notes">
-    <div><dt>消息范围</dt><dd>仅接收本人私聊文字，使用独立对话，可查询和更新成长档案。</dd></div>
-    <div><dt>当前目录</dt><dd>{{ workspace || '读取工作区中…' }}</dd></div>
-    <div><dt>本机权限</dt><dd>微信仅用「工作区」模式，可直接读写工作区文件。未通过自动审核的命令会被拒绝，无需手动审批。</dd></div>
-    <div><dt>运行方式</dt><dd>保持电脑上的 enco 服务运行。重启服务后需重新开启接收。</dd></div>
-  </dl>
 </template>

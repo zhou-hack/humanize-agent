@@ -66,7 +66,7 @@ const tavilyPlaceholder = computed(() => {
     const from = searchInfo.value.source === 'env' ? '（来自环境变量）' : ''
     return `已保存 ${searchInfo.value.tavilyKeyHint}${from}，留空则保持不变`
   }
-  return 'tvly-…（留空则使用 Bing 搜索）'
+  return 'tvly-…'
 })
 const loading = ref(false)
 const saving = ref(false)
@@ -493,10 +493,9 @@ const testDraft = () => testProfile({
               </button>
             </div>
             <span v-if="!memberProfiles.length" class="field-h">还没有成员模型</span>
-            <span class="field-h">不在列表里的模型名沿用主管的协议和 Key；需要换协议或 Key 时在这里添加。</span>
 
             <div v-if="editingProfile" class="pform">
-              <span class="field-h">{{ editingProfile.model }} 的信息（主管派活时参考，单价只用来估算费用）</span>
+              <span class="field-h">{{ editingProfile.model }} 的信息</span>
               <div v-if="editingProfile.id !== team?.leadProfile" class="seg2 compact">
                 <button v-for="t in TIERS" :key="t.id" type="button" :class="{ on: edit.tier === t.id }" @click="edit.tier = t.id">
                   {{ t.label }}
@@ -600,13 +599,11 @@ const testDraft = () => testProfile({
                 清除
               </button>
             </div>
-            <span class="field-h">默认使用 Tavily；没有 Key 或 Tavily 不可用时自动回退到 Bing</span>
           </label>
 
           <label class="field">
             <span class="field-l">搜索代理</span>
             <input v-model="searchProxy" class="tx" placeholder="例如 http://127.0.0.1:7897，留空则直连" autocomplete="off">
-            <span class="field-h">只用于网页搜索（Tavily 与 Bing），不影响模型请求。国内访问 Tavily 通常需要代理</span>
           </label>
 
           <p v-if="searchError" class="q-err">{{ searchError }}</p>

@@ -31,7 +31,6 @@ function checkIn() {
   </div>
   <section v-show="section === 'checkin'" class="growth-form growth-sheet">
     <h3><GrowthIcon name="review" />回顾这一周</h3>
-    <p>任选一项填写，发送前还可以在对话框里修改。</p>
     <form @submit.prevent="checkIn">
       <label>完成了什么？<textarea v-model="progress" maxlength="800" rows="2" placeholder="例如，完成了课程项目的搜索功能"></textarea></label>
       <label>哪里卡住了？<textarea v-model="obstacle" maxlength="500" rows="2"></textarea></label>

@@ -37,7 +37,6 @@ async function submit() {
   <section class="growth-form growth-sheet growth-setup">
     <div class="setup-progress"><EncoLogo /><span>第 {{ second ? 2 : 1 }} 步 / 共 2 步</span></div>
     <h3 ref="heading" tabindex="-1">{{ second ? '最近想做成哪件事？' : '先认识一下你' }}</h3>
-    <p>{{ second ? '方向还没定也没关系，写下想尝试的事就好。' : '三项中任选一项填写，之后可以在成长档案里更正。' }}</p>
     <form @submit.prevent="submit">
       <template v-if="!second">
         <label>年级和专业<input v-model="form.study" maxlength="240" placeholder="例如，大二，电子信息工程" /></label>
@@ -46,7 +45,6 @@ async function submit() {
       <template v-else>
         <label>近期目标<textarea v-model="form.goal" maxlength="120" rows="3" placeholder="例如，这学期第一次参加校赛"></textarea></label>
         <p v-if="!filled">请填写目标，或返回上一步补充一项资料。</p>
-        <p>资料保存在本机成长档案中，不调用模型。</p>
       </template>
       <p v-if="error" role="alert">{{ error }}</p>
       <div class="growth-row-actions">

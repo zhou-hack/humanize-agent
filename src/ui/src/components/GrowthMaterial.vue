@@ -74,15 +74,14 @@ function draft() {
         <textarea v-model="material" rows="5" :disabled="busy" @input="clearPreview"
           placeholder="粘贴简历、证书或成绩单中的相关片段"></textarea>
       </label>
-      <p :class="{ 'growth-warning': material.length > 12000 }">{{ material.length }} / 12000 字 · 请移除隐私信息。预览时会将上方文字发送给当前模型，不写入档案。</p>
+      <p :class="{ 'growth-warning': material.length > 12000 }">{{ material.length }} / 12000 字</p>
       <button class="btn" :disabled="busy || !material.trim() || material.length > 12000">
-        {{ busy ? '正在处理…' : '预览经历' }}
+        {{ busy ? '正在处理…' : '发送给模型预览' }}
       </button>
     </form>
     <p v-if="error" role="alert" class="growth-warning">{{ error }}</p>
-    <p v-if="rows && !rows.length" role="status">未提取到明确经历。可以补充日期和本人负责的内容。</p>
+    <p v-if="rows && !rows.length" role="status">未提取到明确经历</p>
     <template v-if="rows?.length">
-      <p role="status">请核对日期和事实。只有勾选的日期和描述会填入草稿，发送后才开始入账。</p>
       <div v-for="(row, i) in rows" :key="i" class="growth-candidate">
         <label><input type="checkbox" v-model="row.selected" />{{ kinds[row.kind] }} · {{ row.date }}</label>
         <blockquote>原文“{{ row.evidence }}”</blockquote>

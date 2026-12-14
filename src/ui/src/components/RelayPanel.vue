@@ -125,7 +125,7 @@ function unpair() {
       <div class="relay-status">
         <i class="relay-dot" :class="status.tone"></i>
         <span>{{ status.label }}</span>
-        <span v-if="paired && !running" class="field-h">已绑定手机，开启后直接连接</span>
+        <span v-if="paired && !running" class="field-h">已绑定手机</span>
         <!-- 配对码显示在二维码旁边；这里只放剩余时间 -->
         <span v-if="pairing" class="field-h">剩余 {{ pairingLeft }}</span>
       </div>
@@ -134,8 +134,7 @@ function unpair() {
         <img :src="`data:image/png;base64,${pairing.qrPngBase64}`" alt="配对二维码">
         <div class="relay-qr-side">
           <b>用 enco 扫码</b>
-          <span>或在 enco 里输入配对码 <code>{{ pairing.code }}</code></span>
-          <span>配对码 5 分钟内有效，过期后会自动换新的。</span>
+          <span>配对码 <code>{{ pairing.code }}</code></span>
         </div>
       </div>
 
@@ -152,7 +151,8 @@ function unpair() {
         <input
           v-model="relayUrl"
           class="tx"
-          :placeholder="DEFAULT_URL"
+          :placeholder="address || DEFAULT_URL"
+          aria-label="Relay 地址"
           :disabled="running || fromEnv || Boolean(busy)"
           spellcheck="false"
           autocomplete="off">
@@ -160,10 +160,6 @@ function unpair() {
           保存
         </button>
       </div>
-      <span class="field-h">
-        <template v-if="fromEnv">地址由环境变量 HUMANIZE_RELAY_URL 指定，不能在这里修改。</template>
-        <template v-else>默认 {{ address }}。连接时先把域名解析成 IP，再按 IP 直连。</template>
-      </span>
 
       <div class="relay-actions">
         <button v-if="!running" type="button" class="btn pri" :disabled="Boolean(busy) || loading" @click="start">开启</button>
@@ -176,7 +172,6 @@ function unpair() {
           @click="unpair">
           解除绑定
         </button>
-        <span v-if="state?.running && state.phase === 'online' && !state.currentTask" class="field-h">等待手机发来任务</span>
       </div>
       <div v-if="error" class="q-err">{{ error }}</div>
     </div>

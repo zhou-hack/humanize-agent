@@ -133,16 +133,11 @@ onBeforeUnmount(() => {
   <div class="eff" :data-lv="isUltra ? 'ultra' : 'normal'">
     <div class="eff-head rise" style="--i:0">
       <Transition name="roll" mode="out-in">
-        <div :key="level.id" class="eff-name">{{ level.label }}</div>
+        <div :key="level.id" class="eff-name" :title="level.desc">{{ level.label }}</div>
       </Transition>
       <button class="eff-reset" title="恢复默认（高）" aria-label="恢复默认" @click="reset">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
       </button>
-    </div>
-    <div class="eff-subwrap rise" style="--i:1">
-      <Transition name="roll" mode="out-in">
-        <div :key="level.id" class="eff-sub">{{ level.desc.replace(/。$/, '') }}</div>
-      </Transition>
     </div>
     <div
       ref="track"
