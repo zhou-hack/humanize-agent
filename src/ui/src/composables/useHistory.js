@@ -77,7 +77,7 @@ export function useHistory() {
     } catch {
       if (id !== listRequest) return
       consecutiveFailures++
-      if (consecutiveFailures >= LIST_FAILURE_LIMIT) error.value = '后端连接失败，正在重连'
+      if (consecutiveFailures >= LIST_FAILURE_LIMIT) error.value = '连接失败，请检查服务是否仍在运行'
     } finally {
       if (id === listRequest) loading.value = false
     }
