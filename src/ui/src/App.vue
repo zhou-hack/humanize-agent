@@ -454,6 +454,7 @@ async function handleHistoryAction(conversation, action) {
       :view="view"
       :title="title"
       :msgs="shownMsgs"
+      :conversation-id="conversationId"
       :side-closed="sideClosed"
       :trace-open="traceOpen"
       :trace-available="view === 'history' && hasReplay"

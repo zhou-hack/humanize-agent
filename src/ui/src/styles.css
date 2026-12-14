@@ -809,3 +809,11 @@ pre{margin:0}
   .report-pick button{padding:6px 10px;font-size:13px}
   .growth-pages{overflow-x:auto;gap:10px}
 }
+
+.phone-share{margin:auto;width:min(420px,calc(100vw - 28px));max-height:90dvh;padding:20px;border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--text);box-shadow:var(--pop-shadow);overflow-wrap:anywhere}
+.phone-share[open]{display:flex;flex-direction:column;gap:14px;overflow:auto}
+.phone-share::backdrop{background:color-mix(in srgb,var(--text) 22%,transparent)}
+.phone-share h3{font:600 21px/1.4 var(--serif)}
+.phone-share .inline-row{flex-wrap:wrap}
+.phone-share img{max-width:100%;max-height:44dvh;object-fit:contain}
+.share-notice{position:fixed;z-index:12;top:60px;left:50%;transform:translateX(-50%);max-width:90vw;width:max-content;padding:8px 14px;border-radius:12px;background:var(--card);box-shadow:var(--shadow);border:1px solid var(--line);color:var(--text)}

@@ -8,6 +8,7 @@ import GroupThread from './GroupThread.vue'
 import ModelAvatar from './ModelAvatar.vue'
 import ToolIcon from './ToolIcon.vue'
 import Composer from './Composer.vue'
+import PhoneShare from './PhoneShare.vue'
 import { argSummary } from '../toolSummary'
 import { parseRefs } from '../convRefs'
 import { homeIntro } from '../homeIntro'
@@ -16,6 +17,7 @@ const props = defineProps({
   view: { type: String, default: 'home' },
   title: { type: String, default: '' },
   msgs: { type: Array, required: true },
+  conversationId: String,
   sideClosed: Boolean,
   traceOpen: Boolean,
   /** 历史会话里有团队运行时，也可以打开轨迹抽屉回看。 */
@@ -177,6 +179,8 @@ defineExpose({
         <GrowthIcon name="review" />本周打卡
       </button>
       <button v-if="view === 'history'" class="ghost" :disabled="composer.busy" title="基于此对话开启新对话" @click="emit('fork')">引用到新对话</button>
+      <PhoneShare v-if="view === 'chat' && conversationId" :key="conversationId" :context="conversationId"
+        :disabled="composer.running || composer.phoneBusy || composer.busy" />
       <button v-if="view === 'chat' || traceAvailable" class="ghost trace-toggle" :aria-expanded="traceOpen" :class="{ on: traceOpen }" @click="emit('toggle-trace')">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h6"/></svg>
         {{ view === 'chat' ? '执行轨迹' : '团队回看' }}

@@ -227,3 +227,22 @@ export async function probeLlmSettings(settings) {
   })
   return expectJson(response)
 }
+
+export async function shareInfo(context, id) {
+  const query = new URLSearchParams({ context })
+  if (id) query.set('id', id)
+  return expectJson(await fetch('/api/relay/share?' + query))
+}
+
+export async function shareFile(context, generation, file) {
+  const response = await fetch('/api/relay/share?' + new URLSearchParams({ context }), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      'X-Enco-Generation': generation,
+      'X-Enco-Name': encodeURIComponent(file.name)
+    },
+    body: file
+  })
+  return expectJson(response)
+}

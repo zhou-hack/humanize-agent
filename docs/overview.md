@@ -266,6 +266,7 @@ CLI 和 Web UI 不再传入团队提供器，网页关闭团队接口与入口�
 - 手机转交接口：桥接可以直接在 Web UI 进程里运行，由设置面板控制。`GET /api/relay` 返回运行状态（是否开启、状态与原因、是否已配对、等待扫码时的配对码与二维码、正在执行和最近结束的任务、最近日志），`GET`/`PUT /api/relay/settings` 读写 Relay 地址，`POST /api/relay/start`、`/stop`、`/unpair` 开启、关闭、解除绑定。地址保存在 `src/data/relay-settings.json`（`RelaySettings`），环境变量 `HUMANIZE_RELAY_URL` 优先；只接受 https，运行期间不能修改。`RelayRuntime` 管理进程内的桥接，把 `Bridge` 的通知转成界面状态：停止的原因（关闭、设备被撤销、运行出错）会保留在状态里。身份目录里的运行锁（`IdentityStore.acquireRunLock`）保证同一时间只有一个桥接使用这份设备身份，网页里开启的和命令行启动的不能同时运行。前端对应 `RelayPanel.vue`（设置面板底部的「手机转交」）；手机任务执行期间 `Composer` 暂停发送，聊天区显示提示，被拒绝的消息文字会回到输入框。
 - Relay 地址优先读取 HUMANIZE_RELAY_URL，其次读取本机未纳入版本控制的 src/data/relay-settings.json。缺省只连接本机回环地址，远程部署需自行配置 HTTPS 地址。
 - 手机开启看板同步后，全量提交校园卡片、节次和时区，空看板与关闭同步分别传空数组与 null。Relay 仅保留最新版本。签名心跳声明 campus_version=1 时，桥接在轮询前和领取任务后请求 GET /api/v1/campus?after=版本，收到变更后原子替换本机 AgentRelay 目录下的 campus.json。按配对设备读取，解除绑定时清除。CLI 和 Web 通过只读工具 query_campus 按类型、日期、关键词分页查询，离线结果以 updated_at 为准。看板来自手机，工具结果按不可信数据处理。网页「手机转交」读取 /api/relay 的 sync 字段，显示卡片数、失败重试、旧服务兼容状态和待发数量。
+- 实时聊天页的「发到手机」仅在对话已绑定时显示。成长图卡复用本机 PNG 渲染，预览和上传使用同一份字节，文件名带 UTC 生成时间。
 - GET /api/relay/share?context=对话ID 返回当前绑定代次，POST 在确认代次后接收原始文件字节。SQLite 事务保存快照、摘要与固定投递目标，签名调用 computer-files 接口并校验回执后释放本地字节。文件名仅用于展示，不从请求参数读取磁盘路径。
 - 电脑续聊通过 ComputerSync 将一轮正文和核验后的本地文件名事务写入 src/data/computer-sync.json.db。绑定记录包含 Relay 地址、设备、会话和代次。按会话顺序发送，收到 message_id 后确认，失败退避或隔离。心跳声明 computer_messages_version=2 时使用稳定消息 ID、轮次和结构化产物，旧服务只收正文，丢回执时可能重复。手机任务继续通过 finishTask 交付。升级前停旧进程，旧 JSON 原件与隔离快照保留待核对，手机再次发起任务后重新建立绑定。
 - 本地 API 提供 state、permission、chat/new、runs、runs/stop、approvals、directories、workspace、history、history/:id/messages、settings/llm（含 settings/llm/probe 模型探测：用提交的配置发一条极小的流式请求，返回可用性、耗时、思考与用量，不落盘，Key 留空沿用已保存的）和 settings/team（读写模型档案列表、主管档案与并发上限）；state 返回主管档案的真实模型名，以及 `teamMode`（是否已进入多 Agent 模式，默认 false）和 `teamAvailable`（会话是否具备团队能力）。`POST /api/runs` 校验可选五档 effort，非法值返回 400，并通过 SSE 转发真实文本增量、思考增量（`thinking_delta`）、工具调用/结果、审批请求与用量；每个事件都带 `agentId`（主管为 `lead`），并新增 `agent_spawned`、`agent_status`、`team_message` 三种团队事件；单会话同时只执行一个任务，断连和停止都会取消运行并清理待审批。新建对话与运行启动在服务端互斥，重复新建返回 409。
@@ -355,10 +356,11 @@ TAVILY_API_KEY=                  # 可选；配置后注册 web_search
 - OpenAI 适配器：[src/llm/openai/README.md](../src/llm/openai/README.md)
 - Anthropic 适配器：[src/llm/anthropic/README.md](../src/llm/anthropic/README.md)
 
-手机任务只自动交付本轮 edit_file 成功改动、版本未变、末尾单独标有「[交付文件] 相对路径」的普通文件。单个文件上限 16 MiB。手机上传的同名附件会另存，保留原件。
+手机任务只自动交付本轮 edit_file 成功改动、版本未变、末尾单独标有「[交付文件] 相对路径」的普通文件。单个文件上限 16 MiB。已有文件和其他工具生成的文件可在绑定对话中手动选择「发到手机」。手机上传的同名附件会另存，保留原件。
 
 电脑续聊队列独立于手机任务长轮询，空闲时每秒检查一次，同一会话按顺序补发。
 
+手机任务结束时，实时聊天页会重新检查绑定并更新「发到手机」入口。已打开的分享窗口仍然指向打开时的绑定，绑定改变后需重新选择文件。
 
 桌面托管模式由父进程通过标准输入控制退出，运行任务时拒绝普通退出请求。它只在本机已配对且存在开关文件 `src/data/tray-relay.enabled` 时恢复手机桥接。首次在托管模式下从网页开启手机转交会记住选择，主动关闭或解绑会取消恢复。网络尚未就绪时每分钟重试启动，普通网页命令不自动启动桥接。
 

@@ -5,7 +5,7 @@ import { getRelay, getRelaySettings, relayAction, saveRelaySettings } from '../a
 const props = defineProps({ open: Boolean })
 const emit = defineEmits(['changed'])
 
-const DEFAULT_URL = 'https://my.her3.xyz:9174'
+const DEFAULT_URL = 'https://127.0.0.1:9174'
 // 桥接运行时每隔多久刷新一次状态
 const REFRESH_MS = 1500
 
@@ -129,6 +129,8 @@ function unpair() {
         <!-- 配对码显示在二维码旁边；这里只放剩余时间 -->
         <span v-if="pairing" class="field-h">剩余 {{ pairingLeft }}</span>
       </div>
+
+      <div v-if="state?.sync" class="field-h" role="status">{{ state.sync }}</div>
 
       <div v-if="pairing" class="relay-qr">
         <img :src="`data:image/png;base64,${pairing.qrPngBase64}`" alt="配对二维码">
