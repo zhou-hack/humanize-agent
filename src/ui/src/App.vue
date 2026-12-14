@@ -16,7 +16,7 @@ import { getJson } from './api'
 
 const {
   msgs, steps, agents, channel, activeMembers, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy,
-  workspace, liveTitle, queue, conversationId, restoreConversation, teamMode, teamAvailable, phoneRunning,
+  workspace, liveTitle, queue, conversationId, restoreConversation, detachConversation, teamMode, teamAvailable, phoneRunning,
  initialize, setMode, setTeamMode, run, rewind, sendNow, stop, decide, answerQuestion, changeWorkspace, newChatIn, resumeChat,
   loadChannel, refreshPhoneRunning, takeReturnedText
 } = useAgentRun()
@@ -85,9 +85,15 @@ const groups = computed(() => {
     return map.get(key)
   }
   ensure(workspace.value)
+  const archive = { key: '__archive__', name: '已归档', archived: true, items: [] }
+  let current
   for (const conversation of history.sortedConversations.value) {
-    const group = ensure(conversation.workspace)
-    group.latest = Math.max(group.latest, conversation.last_message_at)
+    if (hasLive.value && conversation.id === conversationId.value) {
+      current = conversation
+      continue
+    }
+    const group = conversation.status === 'closed' ? archive : ensure(conversation.workspace)
+    if (!group.archived) group.latest = Math.max(group.latest, conversation.last_message_at)
     group.items.push({
       id: conversation.id,
       title: conversation.title || '未命名对话',
@@ -99,12 +105,17 @@ const groups = computed(() => {
   }
   if (hasLive.value) {
     const group = ensure(workspace.value)
-    group.items.unshift({ id: 'live', title: liveTitle.value || '新对话', live: true })
+    group.items.unshift({
+      id: 'live', title: liveTitle.value || '新对话', live: true,
+      conversation: current ?? (conversationId.value ? { id: conversationId.value, status: 'active' } : null)
+    })
     group.latest = Date.now()
   }
-  return [...map.values()].sort((a, b) =>
+  const sorted = [...map.values()].sort((a, b) =>
     (b.isCurrent - a.isCurrent) || (!a.path - !b.path) || (b.latest - a.latest)
   )
+  if (archive.items.length) sorted.push(archive)
+  return sorted
 })
 
 const composerProps = computed(() => ({
@@ -348,9 +359,18 @@ async function handleRename({ conversation, title: next }) {
   await guard(() => history.rename(conversation, next), '重命名失败')
 }
 
-async function handleRemove(conversation) {
-  if (await guard(() => history.remove(conversation), '删除失败') !== undefined) {
-    showToast('已删除历史对话')
+async function handleHistoryAction(conversation, action) {
+  if (running.value || newChatBusy.value || phoneRunning.value) return
+  const label = { archive: '归档', restore: '恢复', remove: '删除' }[action]
+  newChatBusy.value = true
+  try {
+    await history.manage(conversation, action)
+    if (action !== 'restore') detachConversation(conversation.id)
+    showToast('已' + label + '对话')
+  } catch (error) {
+    showToast(label + '失败：' + error.message)
+  } finally {
+    newChatBusy.value = false
   }
 }
 </script>
@@ -365,7 +385,7 @@ async function handleRemove(conversation) {
         :groups="groups"
         :active-id="activeId"
         :running="running"
-        :busy="newChatBusy"
+        :busy="newChatBusy || phoneRunning"
         :sort="history.sort.value"
         :loading="history.loading.value"
         :has-more="Boolean(history.nextBefore.value)"
@@ -381,7 +401,7 @@ async function handleRemove(conversation) {
         @open="openHistory"
         @open-live="openLive"
         @rename="handleRename"
-        @remove="handleRemove"
+        @manage="handleHistoryAction"
         @sort="history.setSort"
         @theme="toggleTheme"
         @settings="settingsOpen = true"

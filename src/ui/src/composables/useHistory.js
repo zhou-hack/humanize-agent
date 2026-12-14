@@ -1,5 +1,5 @@
 import { computed, ref } from 'vue'
-import { deleteHistory, getHistory, getHistoryMessages, getHistoryTeam, renameHistory } from '../api'
+import { deleteHistory, getHistory, getHistoryMessages, getHistoryTeam, renameHistory, setHistoryArchived } from '../api'
 
 const SORT_KEY = 'humanize-history-sort'
 
@@ -53,8 +53,17 @@ export function useHistory() {
     try {
       const data = await getHistory(append ? nextBefore.value : null)
       if (id !== listRequest) return
-      conversations.value = append ? [...conversations.value, ...data.conversations] : data.conversations
-      nextBefore.value = data.next_before
+      // 轮询只更新首页，保留已展开的后续页，避免旧归档每秒消失。
+      const keepTail = !append && data.has_more && conversations.value.length > data.conversations.length
+      const merged = append ? [...conversations.value, ...data.conversations]
+        : keepTail ? [...data.conversations, ...conversations.value] : data.conversations
+      const seen = new Set()
+      conversations.value = merged.filter(item => {
+        if (seen.has(item.id)) return false
+        seen.add(item.id)
+        return true
+      })
+      if (!keepTail) nextBefore.value = data.next_before
     } catch (err) {
       if (id === listRequest) error.value = err.message
     } finally {
@@ -139,10 +148,21 @@ export function useHistory() {
     if (selected.value?.id === conversation.id) selected.value = { ...selected.value, title }
   }
 
-  async function remove(conversation) {
-    await deleteHistory(conversation.id)
-    conversations.value = conversations.value.filter((item) => item.id !== conversation.id)
-    if (selected.value?.id === conversation.id) close()
+  async function manage(conversation, action) {
+    const id = conversation.id
+    if (action === 'remove') {
+      await deleteHistory(id)
+      conversations.value = conversations.value.filter(item => item.id !== id)
+    } else {
+      const archived = action === 'archive'
+      await setHistoryArchived(id, archived)
+      const status = archived ? 'closed' : 'active'
+      const item = conversations.value.find(item => item.id === id)
+      if (item) item.status = status
+      if (selected.value?.id === id) selected.value.status = status
+    }
+    if (selected.value?.id === id && action !== 'restore') close()
+    await load()
   }
 
   const sortedConversations = computed(() => {
@@ -156,7 +176,7 @@ export function useHistory() {
   return {
     conversations, sortedConversations, nextBefore, loading, error, sort, selected,
     messages, team, messagesHasMore, messagesLoading, messagesError,
-    load, setSort, open, openById, close, loadMessages, rename, remove
+    load, setSort, open, openById, close, loadMessages, rename, manage
   }
 }
 

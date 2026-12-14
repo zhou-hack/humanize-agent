@@ -61,7 +61,7 @@ onBeforeUnmount(() => {
             :class="{ danger: item.danger, armed: armed === item.key }"
             role="menuitem"
             @click="choose(item)">
-            <span>{{ armed === item.key ? '再点一次确认' : item.label }}</span>
+            <span>{{ armed === item.key ? item.confirm : item.label }}</span>
             <svg v-if="item.checked" class="ck" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>
           </button>
         </template>

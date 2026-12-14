@@ -141,6 +141,15 @@ export async function deleteHistory(id) {
   return expectJson(response)
 }
 
+export async function setHistoryArchived(id, archived) {
+  const response = await fetch(`/api/history/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ archived })
+  })
+  return expectJson(response)
+}
+
 export async function streamAgentRun(text, { signal, effort, rewind, conversationId, onEvent }) {
   const response = await fetch('/api/runs', {
     method: 'POST',

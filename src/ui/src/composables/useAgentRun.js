@@ -723,6 +723,12 @@ export function useAgentRun() {
     if (result === 'error') msgs.value.push({ id: uid(), at: Date.now(), kind: 'system', text: message || '执行失败', detail })
   }
 
+  function detachConversation(id) {
+    if (conversationId.value !== id) return
+    conversationId.value = null
+    resetLocal()
+  }
+
   function resetLocal() {
     msgs.value = []
     steps.value = []
@@ -759,7 +765,7 @@ export function useAgentRun() {
   return {
     msgs, steps, agents, channel, activeMembers, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy, workspace,
     defaultWorkspace, liveTitle, queue, teamMode, teamAvailable, phoneRunning,
-    conversationId, restoreConversation,
+    conversationId, restoreConversation, detachConversation,
     initialize, setMode, setTeamMode, run, rewind, sendNow, stop, decide, answerQuestion, changeWorkspace, newChat, newChatIn, resumeChat,
     loadChannel, refreshPhoneRunning, takeReturnedText
   }

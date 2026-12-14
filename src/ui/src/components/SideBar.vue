@@ -20,10 +20,10 @@ const props = defineProps({
 })
 const emit = defineEmits([
   'new-chat', 'growth', 'search', 'collapse', 'open', 'open-live', 'new-in',
-  'rename', 'remove', 'sort', 'theme', 'more', 'retry', 'settings', 'team-mode'
+  'rename', 'manage', 'sort', 'theme', 'more', 'retry', 'settings', 'team-mode'
 ])
 
-const shut = ref(new Set())
+const shut = ref(new Set(['__archive__']))
 const renamingId = ref('')
 const renameText = ref('')
 const renameInput = ref(null)
@@ -44,8 +44,10 @@ function openItemMenu(event, conversation) {
     kind: 'item',
     target: conversation,
     items: [
-      { key: 'rename', label: '重命名' },
-      { key: 'remove', label: '删除', danger: true, confirm: true }
+      ...(conversation.status === 'closed'
+        ? [{ key: 'restore', label: '取消归档' }, { key: 'rename', label: '重命名' }]
+        : [{ key: 'archive', label: '归档' }]),
+      { key: 'remove', label: '删除', danger: true, confirm: '确认删除对话及关联成长记录' }
     ]
   }
 }
@@ -75,8 +77,8 @@ async function onMenuSelect(key) {
     await nextTick()
     renameInput.value?.focus()
     renameInput.value?.select()
-  } else if (key === 'remove') {
-    emit('remove', target)
+  } else if (['archive', 'restore', 'remove'].includes(key)) {
+    emit('manage', target, key)
   }
 }
 
@@ -137,16 +139,17 @@ function cancelRename() {
 
       <div v-for="group in groups" :key="group.key" class="grp" :class="{ shut: shut.has(group.key) }">
         <div class="gr">
-          <button class="gh" :title="group.path || ''" @click="toggleGroup(group.key)">
+          <button class="gh" :title="group.path || ''" :aria-expanded="!shut.has(group.key)" @click="toggleGroup(group.key)">
             <svg class="chev" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
             <span class="gh-name">{{ group.name }}</span>
+            <span v-if="group.archived">{{ group.items.length }}</span>
             <i v-if="group.isCurrent" class="cur" title="当前工作区"></i>
           </button>
           <div class="acts">
             <button class="ib sm" title="排序" aria-label="排序" @click="openSortMenu($event)">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16M7 12h10M10 17h4"/></svg>
             </button>
-            <button
+            <button v-if="!group.archived"
               class="ib sm"
               :title="group.path ? `在 ${group.name} 中新对话` : '无法确定工作区路径'"
               :aria-label="`在 ${group.name} 中新对话`"
@@ -157,17 +160,17 @@ function cancelRename() {
           </div>
         </div>
 
-        <div class="items">
+        <div v-show="!shut.has(group.key)" class="items">
           <div v-if="!group.items.length" class="empty-g">还没有对话</div>
           <div
             v-for="item in group.items"
             :key="item.id"
             class="item"
-            :class="{ on: activeId === item.id, menu: menu.open && menu.target?.id === item.id, locked: running && !item.live }"
+            :class="{ on: activeId === item.id, menu: menu.open && menu.target?.id === item.conversation?.id, locked: running && !item.live }"
             role="button"
             tabindex="0"
             @click="item.live ? emit('open-live') : emit('open', item.conversation)"
-            @keydown.enter="item.live ? emit('open-live') : emit('open', item.conversation)">
+            @keydown.enter.self="item.live ? emit('open-live') : emit('open', item.conversation)">
             <input
               v-if="renamingId === item.id"
               :ref="setRenameInput"
@@ -184,10 +187,11 @@ function cancelRename() {
               <template v-else>
                 <span v-if="item.fromPhone" class="from-phone" title="这条对话由手机上的任务发起">来自手机</span>
                 <small>{{ item.time }}</small>
-                <button class="more" title="更多" aria-label="更多" @click="openItemMenu($event, item.conversation)">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
-                </button>
               </template>
+              <button v-if="item.conversation" class="more" title="更多" aria-label="更多"
+                :disabled="running || busy" @click="openItemMenu($event, item.conversation)">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+              </button>
             </template>
           </div>
         </div>
