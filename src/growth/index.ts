@@ -1,7 +1,7 @@
 import type { LlmClient } from '../llm/types.js'
 import type { MemoryStore } from '../memory/store.js'
 import type { ToolDefinition } from '../tools/tool_calling/types.js'
-import { extract, kinds, type LifeQuestion } from './extract.js'
+import { canArchive, extract, kinds, type LifeQuestion } from './extract.js'
 import { GrowthStore, type GrowthQuery } from './store.js'
 import { growthReview, type Period } from './review.js'
 
@@ -43,7 +43,9 @@ export class GrowthService {
       for (let job = this.store.next(); job; job = this.store.next()) {
         try {
           let life: LifeQuestion | undefined
-          const events = await extract(this.llm, job.text, job.created_at, false, value => { life = value })
+          const events = canArchive(job.text)
+            ? await extract(this.llm, job.text, job.created_at, false, value => { life = value })
+            : []
           this.store.save(job.id, events, life, this.snapshots.get(job.id))
         } catch {
           this.store.fail(job.id)

@@ -26,6 +26,24 @@ function date(at: number): string {
   return new Date(at).toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' })
 }
 
+// 只在本人明确要求回看时按日期扩大检索，避免把“上个月改了代码”当成邀请。
+function requestedPeriod(text: string, at: number): [number, number] | undefined {
+  if (!/(?:的自己|的我|人生存档|那时的|重逢)/.test(text)) return
+  const now = new Date(at)
+  const year = now.getFullYear()
+  const month = now.getMonth()
+  if (/上个?月/.test(text)) return [+new Date(year, month - 1, 1), +new Date(year, month, 1)]
+  if (/去年/.test(text)) return [+new Date(year - 1, 0, 1), +new Date(year, 0, 1)]
+  const match = /(?:(\d{4})年)?(\d{1,2})月(?:(\d{1,2})[日号])?/.exec(text)
+  if (!match) return
+  const m = Number(match[2]) - 1
+  const y = match[1] ? Number(match[1]) : year - Number(m > month)
+  const d = Number(match[3] ?? 1)
+  const start = new Date(y, m, d)
+  if (start.getMonth() !== m || start.getDate() !== d) return
+  return [+start, match[3] ? +new Date(y, m, d + 1) : +new Date(y, m + 1, 1)]
+}
+
 function terms(text: string): string[] {
   const matches = text.slice(0, 600).match(/[a-z][\w.-]{2,}|[\p{Script=Han}]{2,}/giu) ?? []
   const words = new Set<string>()
@@ -75,17 +93,19 @@ export class LifeMemory {
       core: goals.map(e => fingerprint(e.id + ':' + e.content)),
       events: events.filter(e => related(String(e.evidence))).slice(0, 6).map(e => Number(e.id))
     }
+    const period = requestedPeriod(message.text, message.createdAt)
+    const [from, until] = period ?? [0, message.createdAt + 1]
     const rows = db.prepare(`SELECT m.id, m.created_at AS at, q.evidence, q.question
       FROM life_questions q JOIN messages m ON m.id = q.message_id
-      WHERE m.id < ? AND m.created_at <= ? ORDER BY m.id DESC LIMIT 160`)
-      .all(message.id, message.createdAt) as Candidate[]
+      WHERE m.id < ? AND m.created_at BETWEEN ? AND ? ORDER BY m.id DESC LIMIT 160`)
+      .all(message.id, from, Math.min(until - 1, message.createdAt)) as Candidate[]
     // 旧对话可能早于自动抽取功能。只检索本人消息，排除本轮、已撤回和明确拒绝保存的内容。
     const phrases = keys.filter(k => k.length >= 3).slice(0, 5)
     const han = message.text.match(/[\p{Script=Han}]{3,}/gu) ?? []
     for (const token of han) {
       for (let i = 0; i < token.length - 2 && phrases.length < 12; i++) phrases.push(token.slice(i, i + 3))
     }
-    if (phrases.length) {
+    if (phrases.length && !period) {
       const hits = db.prepare(`SELECT m.id, m.created_at AS at, coalesce(q.evidence,m.text) AS evidence, q.question
         FROM messages_fts f JOIN messages m ON m.id = f.rowid
         LEFT JOIN life_questions q ON q.message_id = m.id
@@ -106,7 +126,8 @@ export class LifeMemory {
     }).sort((a, b) => b.score - a.score)
     for (const { row, score } of scored) {
       if (sources.size === 5) break
-      if (!score || seen.has(row.evidence) || !canArchive(row.evidence)) continue
+      if (!row.question && !/我.{0,20}(?:想|纠结|担心|打算|计划|希望|犹豫|决定|害怕|开始|完成)/.test(row.evidence)) continue
+      if ((!score && !period) || seen.has(row.evidence) || !canArchive(row.evidence)) continue
       seen.add(row.evidence)
       sources.set('c' + (sources.size + 1), row)
     }
@@ -153,11 +174,11 @@ export class LifeMemory {
   }
 
   private lookup(id: string, conversationId: string) {
-    const row = this.store.database.prepare(`SELECT o.mode, o.evidence, s.id, s.created_at AS at, t.text AS topic, q.snapshot
+    const row = this.store.database.prepare(`SELECT o.mode, o.evidence, s.id, s.created_at AS at, t.text AS topic, q.snapshot, q.question
       FROM life_offers o JOIN messages s ON s.id = o.source_id JOIN messages t ON t.id = o.turn_id
       LEFT JOIN life_questions q ON q.message_id = o.source_id
       WHERE o.id = ? AND t.conversation_id = ? AND instr(s.text, o.evidence) > 0`)
-      .get(id, conversationId) as { mode: Mode; id: number; evidence: string; at: number; topic: string; snapshot: string | null } | undefined
+      .get(id, conversationId) as (Candidate & { mode: Mode; topic: string; snapshot: string | null }) | undefined
     if (!row) throw new Error('这段存档已不可用')
     return row
   }
@@ -171,7 +192,7 @@ export class LifeMemory {
     const evidence = this.store.database.prepare(`SELECT e.evidence FROM growth_events e JOIN messages m ON m.id=e.message_id
       WHERE e.id = ? AND m.id < ? AND m.created_at <= ? AND instr(m.text, e.evidence) > 0
       AND NOT EXISTS (SELECT 1 FROM life_excluded x WHERE x.message_id=m.id)`)
-    const facts = { date: date(row.at), quote: row.evidence,
+    const facts = { date: date(row.at), quote: row.evidence, aiQuestion: row.question,
       core: core.entries.filter(e => !e.replacedBy && snapshot.core.includes(fingerprint(e.id + ':' + e.content))).map(e => e.content),
       past: snapshot.events.map(id => evidence.get(id, row.id, row.at)?.evidence).filter((s): s is string => typeof s === 'string' && canArchive(s)),
       ...(row.mode === 'roundtable' ? { publicTopic: row.topic } : {}) }
