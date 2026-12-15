@@ -1305,9 +1305,14 @@ async function runAgent(options: RunAgentOptions): Promise<void> {
   }
 
   try {
+    let simulating = Boolean(options.life)
     const result = await session.run({
       text: options.text,
       webChat: true,
+      onLifeStart: identity => {
+        simulating = true
+        options.publish('life_start', identity)
+      },
       life: options.life,
       ...(options.effort !== undefined ? { effort: options.effort } : {}),
       signal: run.controller.signal,
@@ -1318,7 +1323,7 @@ async function runAgent(options: RunAgentOptions): Promise<void> {
       usage: result.usage,
       truncated: result.truncated
     })
-    if (!options.life && generation && result.conversationId === options.context) {
+    if (!simulating && generation && result.conversationId === options.context) {
       try {
         options.computerSync.record(result.conversationId, generation, options.text, result.text, await editedFiles.names(workspace))
       } catch {

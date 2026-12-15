@@ -1,5 +1,5 @@
 import { performance } from 'node:perf_hooks'
-import type { LifeMemory, LifeTurn } from './life.js'
+import type { LifeIdentity, LifeMemory, LifeTurn } from './life.js'
 import type { AgentEvent } from './events.js'
 import type {
   LlmClient,
@@ -102,6 +102,7 @@ export interface AgentRunOptions {
   text: string
   webChat?: boolean
   life?: LifeTurn
+  onLifeStart?: (identity: LifeIdentity) => void
   /** 只在发给模型时附加的说明，不写入对话记录，界面上也看不到。 */
   modelNote?: string
   images?: LlmImageBlock[]
@@ -226,16 +227,18 @@ export class Agent {
         : this.options.memory ? await this.options.memory.startConversation() : { id: '' }
       throwIfAborted(signal)
       const life = runOptions.webChat ? this.options.life : undefined
-      if (runOptions.life) {
+      const simulate = async (turn: LifeTurn): Promise<AgentRunResult> => {
         if (!life) throw new Error('当前会话不支持人生存档')
-        const request = await life.request(runOptions.life, conversation.id, runOptions.text)
+        const request = await life.request(turn, conversation.id, runOptions.text)
+        runOptions.onLifeStart?.(life.identity(turn.id, conversation.id))
         const response = await this.callLlm({ ...request, signal }, runOptions.onEvent, signal)
         throwIfAborted(signal)
         const text = responseText(response)
-        life.accept(runOptions.life, conversation.id, request, text)
+        life.accept(turn, conversation.id, request, text)
         return { conversationId: conversation.id, text, response, toolRounds: 0,
           truncated: isTruncatedResponse(response), usage: response.usage, untrustedSeen: false }
       }
+      if (runOptions.life) return await simulate(runOptions.life)
       await this.prepareConversation(conversation.id)
 
       const context: ToolContext = {
@@ -274,6 +277,11 @@ export class Agent {
       const note = runOptions.modelNote?.trim()
       const turnText = note ? `${withCurrentTime(runOptions.text)}\n\n${note}` : withCurrentTime(runOptions.text)
       this.messages.push({ role: 'user', content: turnText })
+      const direct = lifeContext && !runOptions.images?.length ? life?.direct() : undefined
+      if (direct && user) {
+        this.options.memory?.growth?.enqueue(user.message.id, lifeContext?.snapshot)
+        return await simulate(direct)
+      }
       let images = runOptions.images
 
       let toolRounds = 0

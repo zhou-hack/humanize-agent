@@ -23,16 +23,27 @@ export interface LifeTurn {
   historyId?: string
 }
 
+export interface LifeIdentity {
+  id: string
+  mode: Mode
+  date: string
+}
+
 function date(at: number): string {
   return new Date(at).toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' })
 }
 
 // 只在本人明确要求回看时按日期扩大检索，避免把“上个月改了代码”当成邀请。
 function requestedPeriod(text: string, at: number): [number, number] | undefined {
+  text = text.replace(/\s+/g, '')
   if (!/(?:的自己|的我|人生存档|那时的|重逢)/.test(text)) return
   const now = new Date(at)
   const year = now.getFullYear()
   const month = now.getMonth()
+  if (/(?:一|1)个月前/.test(text)) {
+    const d = Math.min(now.getDate(), new Date(year, month, 0).getDate())
+    return [+new Date(year, month - 1, d), +new Date(year, month - 1, d + 1)]
+  }
   if (/上个?月/.test(text)) return [+new Date(year, month - 1, 1), +new Date(year, month, 1)]
   if (/去年/.test(text)) return [+new Date(year - 1, 0, 1), +new Date(year, 0, 1)]
   const match = /(?:(\d{4})年)?(\d{1,2})月(?:(\d{1,2})[日号])?/.exec(text)
@@ -73,6 +84,31 @@ export class LifeMemory {
 
   clearTurn(): void {
     this.turn = undefined
+  }
+
+  // 简短肯定只接受同一会话紧邻的邀请，不能从其它对话或更早轮次猜测。
+  direct(): LifeTurn | undefined {
+    if (!this.turn) return
+    const { message, sources } = this.turn
+    const text = message.text.replace(/\s+/g, '')
+    const db = this.store.database
+    if (/^(?:想|想的|我想|好|好的|可以|愿意|我愿意|聊聊|开始|是的|进入|想和那时的自己聊聊|想和当时的我聊聊)[呀啊吧！!。]*$/.test(text)) {
+      const last = db.prepare(`SELECT id FROM life_offers WHERE turn_id = (
+        SELECT id FROM messages WHERE conversation_id = ? AND role = 'user' AND id < ? ORDER BY id DESC LIMIT 1
+      )`).get(message.conversationId, message.id)
+      if (last) return { id: String(last.id), start: true }
+      return
+    }
+    if (!sources.size || !requestedPeriod(text, message.createdAt)
+        || /不想|不要|别|假如|如果|怎么实现|举例|[“「『"‘]/.test(text)) return
+    const table = /(?:想听听|想听|请|我想|让).*(?:毕业后|未来的我|圆桌)/.test(text)
+    if (!table && !/(?:^|[，。！!？?；,])(?:我)?(?:想要?|请让我|让我|能不能|可以)?(?:和|跟|与).{1,22}的(?:自己|我)(?:聊聊|聊一聊|说说话|对话|聊天)/.test(text)) return
+    const source = sources.get('c1')
+    if (!source || sources.size > 1) return
+    const id = randomUUID()
+    db.prepare(`INSERT INTO life_offers(id,mode,turn_id,source_id,evidence) VALUES(?,?,?,?,?)`)
+      .run(id, table ? 'roundtable' : 'reunion', message.id, source.id, source.evidence)
+    return { id, start: true }
   }
 
   async prepare(message: StoredMessage): Promise<{ note: string; snapshot: string } | undefined> {
@@ -169,7 +205,7 @@ export class LifeMemory {
         if (!saved.changes) throw new ToolError('conflict', '邀请重复或已失效，请直接继续回答')
         const label = mode === 'branch' ? '看看两种选择会怎样'
           : mode === 'roundtable' ? '和过去、未来的我聊聊' : '和' + date(source.at) + '的我聊聊'
-        return { entry_id: id, mode, label }
+        return { entry_id: id, mode, label, date: date(source.at) }
       }
     }
   }
@@ -182,6 +218,11 @@ export class LifeMemory {
       .get(id, conversationId) as (Candidate & { mode: Mode; topic: string; snapshot: string | null }) | undefined
     if (!row) throw new Error('这段存档已不可用')
     return row
+  }
+
+  identity(id: string, conversationId: string): LifeIdentity {
+    const row = this.lookup(id, conversationId)
+    return { id, mode: row.mode, date: date(row.at) }
   }
 
   async request(turn: LifeTurn, conversationId: string, text: string): Promise<LlmRequest> {
