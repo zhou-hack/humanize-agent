@@ -19,7 +19,7 @@ const props = defineProps({
   modeBusy: Boolean
 })
 const emit = defineEmits([
-  'new-chat', 'growth', 'search', 'collapse', 'open', 'open-live', 'new-in',
+  'new-chat', 'growth', 'phone-data', 'search', 'collapse', 'open', 'open-live', 'new-in',
   'rename', 'manage', 'sort', 'theme', 'more', 'retry', 'settings', 'team-mode'
 ])
 
@@ -116,6 +116,12 @@ function cancelRename() {
         <path d="M12 21v-8C6 13 3 10 3 5c6 0 9 3 9 8Zm0 3c0-7 3-10 9-10 0 6-3 10-9 10ZM6 21h12"/>
       </svg>
       成长档案
+    </button>
+    <button class="nav" @click="emit('phone-data')">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+        <rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 18h4"/>
+      </svg>
+      手机数据
     </button>
     <!-- 暂停多 Agent 模式
     <button

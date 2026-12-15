@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import GrowthDialog from './components/GrowthDialog.vue'
+import PhoneDataDialog from './components/PhoneDataDialog.vue'
 import SideBar from './components/SideBar.vue'
 import ChatPane from './components/ChatPane.vue'
 import TraceDrawer from './components/TraceDrawer.vue'
@@ -33,6 +34,7 @@ watch(drawer, (panel, previous) => {
   panelRoot.value?.querySelector(target)?.focus({ preventScroll: true })
 }, { flush: 'post' })
 const growthOpen = ref(false)
+const phoneDataOpen = ref(false)
 const growthSection = ref('records')
 function openGrowth(section = 'records') {
   growthSection.value = section
@@ -53,7 +55,7 @@ function closeSettings() {
   if (window.history.state?.returnToChat) window.history.back()
   else window.history.replaceState(null, '', urlId.value ? '#/' + encodeURIComponent(urlId.value) : location.pathname + location.search)
 }
-watch([settingsOpen, growthOpen, searchOpen, () => history.selected.value?.id], closeDrawer)
+watch([settingsOpen, growthOpen, phoneDataOpen, searchOpen, () => history.selected.value?.id], closeDrawer)
 const firstRun = ref(false)
 const chatPane = ref(null)
 
@@ -227,7 +229,7 @@ async function offerGrowthSetup() {
   if (view.value !== 'home' || settingsOpen.value) return
   const result = await getJson('/api/growth').catch(() => null)
   if (!result || result.events.length || result.pending || result.failed) return
-  if (view.value === 'home' && !growthOpen.value && !searchOpen.value && !settingsOpen.value
+  if (view.value === 'home' && !growthOpen.value && !phoneDataOpen.value && !searchOpen.value && !settingsOpen.value
     && !phoneRunning.value && !document.querySelector('.box-input')?.value) openGrowth()
 }
 
@@ -259,7 +261,7 @@ function onShortcut(event) {
     if (event.key === 'Escape') closeSettings()
     return
   }
-  if (growthOpen.value) return
+  if (growthOpen.value || phoneDataOpen.value) return
   if (event.key === 'Escape' && !event.defaultPrevented && !searchOpen.value) closeDrawer()
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
@@ -444,6 +446,7 @@ async function handleHistoryAction(conversation, action) {
         @new-chat="startNew()"
         @new-in="startNew"
         @growth="openGrowth()"
+        @phone-data="phoneDataOpen = true"
         @search="searchOpen = true"
         @collapse="sideClosed = true"
         @open="openHistory"
@@ -513,6 +516,7 @@ async function handleHistoryAction(conversation, action) {
       <TraceDrawer v-else :steps="steps" :agents="agents" :channel="channel" :lead-model="model" :status="status" :tokens="tokens" @close="traceOpen = false" />
     </aside>
 
+    <PhoneDataDialog v-if="phoneDataOpen" @close="phoneDataOpen = false" @settings="phoneDataOpen = false; openSettings('relay')" />
     <GrowthDialog v-if="growthOpen" :section="growthSection" @close="growthOpen = false" @source="openGrowthSource" @draft="draftGrowth" />
     <SearchModal
       :open="searchOpen"
