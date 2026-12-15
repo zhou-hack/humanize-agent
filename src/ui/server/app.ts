@@ -80,6 +80,7 @@ export interface UiRuntime {
 }
 
 interface ActiveRun {
+  life?: AgentRunOptions['life']
   id: string
   controller: AbortController
   text: string
@@ -199,7 +200,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
     running: active !== undefined || runStarting,
     // 桥接通道（手机发来的任务）正在占用会话；此时页面发起任务会返回 409
     bridge_running: bridgeRun !== undefined,
-    active_run: active ? { text: active.text, base_messages: active.baseMessages } : null
+    active_run: active ? { text: active.text, base_messages: active.baseMessages, life: active.life } : null
   })
 
   // 任务开始前对话已有的消息数；统计失败不影响任务本身
@@ -766,6 +767,16 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
             throw new HttpError(400, 'text 不能为空')
           }
           const effort = parseEffort(body.effort)
+          let life: AgentRunOptions['life']
+          if (body.life !== undefined) {
+            const value = body.life as Record<string, unknown> | null
+            if (typeof value?.id !== 'string' || !/^[a-f0-9-]{36}$/.test(value.id)
+              || typeof value.start !== 'boolean' || body.rewind_user_index !== undefined
+              || !body.expected_conversation_id || body.text.length > 3000) {
+              throw new HttpError(400, '请检查存档和消息长度（最多 3000 字）')
+            }
+            life = { id: value.id, start: value.start }
+          }
           if (body.expected_conversation_id !== undefined && body.expected_conversation_id !== options.memory.currentConversationId) {
             throw new HttpError(412, '当前对话已切换，请重新打开要继续的对话')
           }
@@ -783,6 +794,7 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
           }
           await runAgent({
             text: body.text.trim(),
+            life,
             baseMessages: countMessages(),
             ...(effort !== undefined ? { effort } : {}),
             context: options.memory.currentConversationId,
@@ -1149,6 +1161,7 @@ function mapAgentEvent(event: AgentEvent): { event: string; data: unknown } | un
 }
 
 interface RunAgentOptions {
+  life?: AgentRunOptions['life']
   text: string
   baseMessages: number
   /** 这个对话由手机发起时，把这一轮的消息记下来，等桥接同步给 Relay。 */
@@ -1177,6 +1190,7 @@ async function runAgent(options: RunAgentOptions): Promise<void> {
   response.flushHeaders()
 
   const run: ActiveRun = {
+    life: options.life,
     id: randomUUID(),
     controller: new AbortController(),
     text: options.text,
@@ -1289,6 +1303,8 @@ async function runAgent(options: RunAgentOptions): Promise<void> {
   try {
     const result = await session.run({
       text: options.text,
+      webChat: true,
+      life: options.life,
       ...(options.effort !== undefined ? { effort: options.effort } : {}),
       signal: run.controller.signal,
       onEvent
@@ -1298,7 +1314,7 @@ async function runAgent(options: RunAgentOptions): Promise<void> {
       usage: result.usage,
       truncated: result.truncated
     })
-    if (generation && result.conversationId === options.context) {
+    if (!options.life && generation && result.conversationId === options.context) {
       try {
         options.computerSync.record(result.conversationId, generation, options.text, result.text, await editedFiles.names(workspace))
       } catch {

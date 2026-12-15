@@ -1,6 +1,7 @@
 import { mkdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { LifeMemory } from '../agent/life.js'
 import {
   Agent,
   MAX_PARALLEL_TOOL_CALLS,
@@ -50,6 +51,7 @@ export interface CliSessionOptions {
   requestApproval: CommandApprovalHandler
   /** 提供后注册 ask_user 工具，让模型可以向用户提问。 */
   askUser?: AskUserHandler
+  lifeOffers?: boolean
   /** 返回模型上下文窗口（token），用量达 95% 时自动压缩较早的对话。 */
   contextTokens?: () => number | undefined
   system?: string
@@ -131,6 +133,7 @@ export class CliSession {
 
   run(options: AgentRunOptions): Promise<AgentRunResult> {
     return this.serialize(() => {
+      if (options.life) return this.built.agent.run(options)
       const notice = this.pendingPermissionNotice
       this.pendingPermissionNotice = undefined
       const text = notice ? `${notice}\n\n${options.text}` : options.text
@@ -284,6 +287,9 @@ async function buildAgent(
     ...builtinTools
   ]
   const registry = new ToolRegistry(baseTools)
+  const life = options.lifeOffers && options.memory.growth && !teamMode
+    ? new LifeMemory(options.memory.store, options.memory.core) : undefined
+  if (life) registry.register(life.tool())
   const writeLock = new WriteLock()
   const currentDirectory = workspace.getSnapshot().current_directory
   const workspaceContext = renderPrompt('init/workspace', {
@@ -328,6 +334,7 @@ async function buildAgent(
   const teamGuide = team ? (): string => (team as TeamHost).leadGuide() : undefined
 
   const agent = new Agent({
+    life,
     memory: options.memory,
     llm: options.llm,
     registry,

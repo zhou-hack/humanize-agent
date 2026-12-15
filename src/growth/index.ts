@@ -1,13 +1,14 @@
 import type { LlmClient } from '../llm/types.js'
 import type { MemoryStore } from '../memory/store.js'
 import type { ToolDefinition } from '../tools/tool_calling/types.js'
-import { extract, kinds } from './extract.js'
+import { extract, kinds, type LifeQuestion } from './extract.js'
 import { GrowthStore, type GrowthQuery } from './store.js'
 import { growthReview, type Period } from './review.js'
 
 export class GrowthService {
   readonly store: GrowthStore
   private running?: Promise<void>
+  private readonly snapshots = new Map<number, string>()
 
   constructor(memory: MemoryStore, private readonly llm: LlmClient) {
     this.store = new GrowthStore(memory.database)
@@ -22,9 +23,10 @@ export class GrowthService {
     return growthReview(this.store.db, period, date)
   }
 
-  enqueue(messageId: number): void {
+  enqueue(messageId: number, snapshot?: string): void {
     try {
       this.store.enqueue(messageId)
+      if (snapshot) this.snapshots.set(messageId, snapshot)
       this.resume()
     } catch {
       console.warn('成长记录入队失败')
@@ -40,13 +42,15 @@ export class GrowthService {
     try {
       for (let job = this.store.next(); job; job = this.store.next()) {
         try {
-          const events = await extract(this.llm, job.text, job.created_at)
-          this.store.save(job.id, events)
+          let life: LifeQuestion | undefined
+          const events = await extract(this.llm, job.text, job.created_at, false, value => { life = value })
+          this.store.save(job.id, events, life, this.snapshots.get(job.id))
         } catch {
           this.store.fail(job.id)
           console.warn('成长记录抽取失败，每条消息最多尝试三次')
         }
       }
+      this.snapshots.clear()
     } catch {
       console.warn('成长记录处理暂停，将在下一轮或重启时重试')
     } finally {

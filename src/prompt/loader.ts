@@ -28,6 +28,9 @@ const PROMPT_FILES = {
   'session/user-interjection': 'session.md#user-interjection',
   'task/growth-material': 'task/growth-material.md',
   'task/growth': 'task/growth.md',
+  'task/life-question': 'task/life-question.md',
+  'init/life-offer': 'init.md#life-offer',
+  'task/life-reply': 'task/life-reply.md',
   'task/summarize': 'task/summarize.md',
   'task/compact': 'task/compact.md',
   'task/command-judge': 'task/command-judge.md'

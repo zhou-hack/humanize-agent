@@ -98,6 +98,7 @@ async function main(): Promise<void> {
         llm,
         requestApproval,
         askUser,
+        lifeOffers: true,
         // team,
         contextTokens: () => profiles.contextTokens(),
         getTavilyKey: () => searchConfig.getTavilyKey(),

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { ToolError } from '../tools/tool_calling/errors.js'
-import { checkDate, correctedEvent, type GrowthEvent } from './extract.js'
+import { checkDate, correctedEvent, type GrowthEvent, type LifeQuestion } from './extract.js'
 
 export interface GrowthQuery {
   from?: string
@@ -21,6 +21,20 @@ export class GrowthStore {
         done INTEGER NOT NULL DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS growth_pending ON growth_jobs(done, attempts);
+      CREATE TABLE IF NOT EXISTS life_questions (
+        message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+        evidence TEXT NOT NULL, question TEXT NOT NULL, snapshot TEXT
+      );
+      CREATE TABLE IF NOT EXISTS life_offers (
+        id TEXT PRIMARY KEY, mode TEXT NOT NULL,
+        turn_id INTEGER UNIQUE NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+        source_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+        evidence TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS life_source ON life_offers(source_id);
+      CREATE TABLE IF NOT EXISTS life_excluded (
+        message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE
+      );
       CREATE TABLE IF NOT EXISTS growth_events (
         id INTEGER PRIMARY KEY,
         message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
@@ -115,12 +129,17 @@ export class GrowthStore {
     }
   }
 
-  save(id: number, events: GrowthEvent[]): void {
+  save(id: number, events: GrowthEvent[], life?: LifeQuestion, snapshot?: string): void {
     this.db.exec('BEGIN IMMEDIATE')
     try {
       // 抽取期间可能已经撤回消息，或另一个进程先完成了同一条记录。
       const updated = this.db.prepare('UPDATE growth_jobs SET done = 1 WHERE message_id = ? AND done = 0').run(id)
       if (updated.changes) this.insertEvents(id, events)
+      if (updated.changes && life) {
+        this.db.prepare(`INSERT INTO life_questions(message_id, evidence, question, snapshot)
+          SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM life_excluded WHERE message_id = ?)`)
+          .run(id, life.evidence, life.question, snapshot ?? null, id)
+      }
       this.db.exec('COMMIT')
     } catch (error) {
       this.db.exec('ROLLBACK')
@@ -157,6 +176,9 @@ export class GrowthStore {
         WHERE e.id = ? AND e.message_id = ?`).get(id, messageId)
       if (!row) throw new ToolError('not_found', '记录已不存在')
       if (version !== row.version) throw new ToolError('conflict', '记录已更改，请刷新后重试')
+      this.db.prepare('INSERT OR IGNORE INTO life_excluded VALUES (?)').run(messageId)
+      this.db.prepare('DELETE FROM life_questions WHERE message_id = ?').run(messageId)
+      this.db.prepare('DELETE FROM life_offers WHERE source_id = ? OR turn_id = ?').run(messageId, messageId)
       if (remove) {
         this.db.prepare('DELETE FROM growth_events WHERE id = ?').run(id)
       } else {

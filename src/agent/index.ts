@@ -1,4 +1,5 @@
 import { performance } from 'node:perf_hooks'
+import type { LifeMemory, LifeTurn } from './life.js'
 import type { AgentEvent } from './events.js'
 import type {
   LlmClient,
@@ -66,6 +67,7 @@ export interface Interjection {
 }
 
 export interface AgentOptions {
+  life?: LifeMemory
   /** 省略表示成员模式：不读写主会话，对话只保留在本次运行的内存里。 */
   memory?: Pick<MemoryService, 'initialize' | 'startConversation' | 'recordMessage' | 'store' | 'growth' | 'getInitializationContext'>
   llm: LlmClient
@@ -98,6 +100,8 @@ export interface AgentOptions {
 
 export interface AgentRunOptions {
   text: string
+  webChat?: boolean
+  life?: LifeTurn
   /** 只在发给模型时附加的说明，不写入对话记录，界面上也看不到。 */
   modelNote?: string
   images?: LlmImageBlock[]
@@ -220,6 +224,17 @@ export class Agent {
         ? await this.options.memory.startConversation()
         : { id: '' }
       throwIfAborted(signal)
+      const life = runOptions.webChat ? this.options.life : undefined
+      if (runOptions.life) {
+        if (!life) throw new Error('当前会话不支持人生存档')
+        const request = await life.request(runOptions.life, conversation.id, runOptions.text)
+        const response = await this.callLlm({ ...request, signal }, runOptions.onEvent, signal)
+        throwIfAborted(signal)
+        const text = responseText(response)
+        life.accept(runOptions.life, conversation.id, request, text)
+        return { conversationId: conversation.id, text, response, toolRounds: 0,
+          truncated: isTruncatedResponse(response), usage: response.usage, untrustedSeen: false }
+      }
       await this.prepareConversation(conversation.id)
 
       const context: ToolContext = {
@@ -234,8 +249,16 @@ export class Agent {
       this.activeContext = context
       const usage = { inputTokens: 0, outputTokens: 0 }
       const user = await this.options.memory?.recordMessage({ role: 'user', content: runOptions.text })
+      let lifeContext: Awaited<ReturnType<LifeMemory['prepare']>>
+      if (life && user) {
+        try {
+          lifeContext = await life.prepare(user.message)
+        } catch {
+          console.warn('人生存档暂不可用，继续日常对话')
+        }
+      }
       const finish = (response: LlmResponse): AgentRunResult => {
-        if (user) this.options.memory?.growth?.enqueue(user.message.id)
+        if (user) this.options.memory?.growth?.enqueue(user.message.id, lifeContext?.snapshot)
         return {
           conversationId: conversation.id,
           text: responseText(response),
@@ -274,16 +297,23 @@ export class Agent {
         const request: LlmRequest = {
           messages: limitContextMessages(this.messages, this.limitChars()),
           system: withTurnNote(finalizing ? withToolRoundLimit(this.systemForRun(), failureStop) : this.systemForRun(), turnNote),
-          tools: finalizing ? undefined : this.options.registry.list(),
+          tools: finalizing ? undefined : this.options.registry.list().filter(t => t.name !== 'offer_life_save' || lifeContext),
           ...(runOptions.effort !== undefined ? { effort: runOptions.effort } : {}),
           signal
         }
+        // 候选仅附在本轮请求中，不进入普通会话的历史、压缩或之后的轮次。
+        const current = request.messages.findIndex(m => m.role === 'user' && m.content === turnText)
+        if (lifeContext && current >= 0) {
+          request.system = withTurnNote(request.system, renderPrompt('init/life-offer'))
+          request.messages = request.messages.slice()
+          request.messages[current] = { role: 'user', content: lifeContext.note + '\n' + turnText }
+        }
         // 图片只随当前请求发送，不进入账本、历史压缩或后续回合。
         let response: LlmResponse
-        const index = images?.length ? request.messages.findIndex(m => m.role === 'user' && m.content === turnText) : -1
+        const index = images?.length ? current : -1
         if (images?.length && index >= 0) {
           const messages = request.messages.slice()
-          messages[index] = { role: 'user', content: [{ type: 'text', text: turnText }, ...images] }
+          messages[index] = { role: 'user', content: [{ type: 'text', text: String(messages[index]!.content) }, ...images] }
           try {
             response = await this.callLlm({ ...request, messages }, runOptions.onEvent, signal)
           } catch (error) {
@@ -427,6 +457,7 @@ ${renderInterjections(inbox)}`
     } finally {
       clearTimeout(timer)
       this.activeContext = undefined
+      this.options.life?.clearTurn()
       runOptions.signal?.removeEventListener('abort', onExternalAbort)
     }
   }

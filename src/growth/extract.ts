@@ -68,7 +68,23 @@ export function checkDate(date: string): string {
   return date
 }
 
-export async function extract(llm: LlmClient, text: string, createdAt: number, material = false): Promise<GrowthEvent[]> {
+export interface LifeQuestion {
+  evidence: string
+  question: string
+}
+
+export function canArchive(text: string): boolean {
+  if (!text.trim() || /(?:别|不要|不准|不用|禁止)(?:再|帮我|自动)?(?:记录|记住|记下|记|保存|存档|留档)/.test(text)) return false
+  try {
+    assertSafeMemoryText(text)
+    return true
+  } catch {
+    return false
+  }
+}
+
+export async function extract(llm: LlmClient, text: string, createdAt: number, material = false,
+  onQuestion?: (value: LifeQuestion) => void): Promise<GrowthEvent[]> {
   try {
     assertSafeMemoryText(text)
   } catch (error) {
@@ -78,12 +94,22 @@ export async function extract(llm: LlmClient, text: string, createdAt: number, m
   const local = new Date(createdAt)
   const today = new Date(createdAt - local.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
   const response = await llm.complete({
-    system: renderPrompt('task/growth') + (material ? '\n' + renderPrompt('task/growth-material') : ''),
+    system: renderPrompt('task/growth') + (material ? '\n' + renderPrompt('task/growth-material')
+      : onQuestion ? '\n' + renderPrompt('task/life-question') : ''),
     messages: [{ role: 'user', content: JSON.stringify({ today, text }) }],
     signal: AbortSignal.timeout(120000)
   })
   const raw = response.content.flatMap(b => b.type === 'text' ? [b.text] : []).join('').trim()
-  const events: unknown = JSON.parse(raw.replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, ''))
+  const parsed = JSON.parse(raw.replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, ''))
+  const wrapped = onQuestion && parsed && !Array.isArray(parsed)
+  const events: unknown = wrapped ? parsed.events : parsed
+  if (wrapped && parsed.life && canArchive(text)) {
+    const { question, evidence } = parsed.life
+    if (typeof question === 'string' && question.trim() && question.length <= 150 && canArchive(question)
+        && typeof evidence === 'string' && evidence.trim() && evidence.length <= 300 && text.includes(evidence)) {
+      onQuestion?.({ evidence, question: question.trim() })
+    }
+  }
   if (!validate(events)) throw new Error('成长记录格式错误')
   assertSafeMemoryText(JSON.stringify(events))
   for (const event of events) {
