@@ -84,11 +84,16 @@ const title = computed(() => {
   return ''
 })
 // 历史消息没有记录生成它的模型，Agent 回复的头部显示当前配置的模型
+const historyId = computed(() => history.selected.value?.id)
+const visibleLife = computed(() => life.value?.historyId === historyId.value ? life.value : null)
+watch([historyId, running], () => {
+  if (initialized && life.value && !visibleLife.value && !running.value) closeLife()
+})
 const shownMsgs = computed(() => {
-  if (view.value !== 'history') return msgs.value
-  return history.messages.value.map((message) =>
+  const base = view.value !== 'history' ? msgs.value : history.messages.value.map((message) =>
     message.kind === 'agent' ? { ...message, model: message.model || model.value } : message
   )
+  return visibleLife.value ? [...base, ...visibleLife.value.messages] : base
 })
 
 
@@ -142,7 +147,7 @@ const groups = computed(() => {
 const composerProps = computed(() => ({
   running: running.value,
   historyId: history.selected.value?.id,
-  busy: newChatBusy.value || (!viewingHistory.value && Boolean(life.value) && (running.value || life.value.start))
+  busy: newChatBusy.value || (Boolean(life.value) && (running.value || life.value.start))
     || (viewingHistory.value && (running.value || history.messagesLoading.value || Boolean(history.messagesError.value))),
   // 手机发来的任务正在执行时会话被占用，输入框暂时不能发送
   phoneBusy: phoneRunning.value,
@@ -231,7 +236,8 @@ onMounted(async () => {
   await guard(initialize, '连接 Agent 失败')
   firstRun.value = !model.value
   await history.load()
-  await openFromHash(true)
+  if (life.value?.historyId) await guard(() => history.openById(life.value.historyId), '读取来源对话失败')
+  else await openFromHash(true)
   initialized = true
   // 每 1 秒重新读取对话列表：手机发来的新对话、别处新建的对话会自动出现
   historyTimer = setInterval(() => { void history.load() }, 1000)
@@ -284,6 +290,7 @@ function focusSoon() {
 }
 
 async function handleSend(text) {
+  if (visibleLife.value) return run(text)
   const target = history.selected.value?.id
   if (target) {
     const resumed = await guard(() => resumeChat(target), '继续对话失败')
@@ -470,8 +477,8 @@ async function handleHistoryAction(conversation, action) {
       :weixin-history="history.selected.value?.source === 'weixin' && history.selected.value.status === 'active'"
       :queued="view === 'chat' ? queue : []"
       :composer="composerProps"
-      :life="view === 'chat' ? life : null"
-      @open-life="openLife"
+      :life="visibleLife"
+      @open-life="offer => openLife(offer, historyId)"
       @close-life="closeLife"
       @send="handleSend"
       @stop="stop"

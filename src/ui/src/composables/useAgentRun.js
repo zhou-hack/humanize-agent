@@ -22,6 +22,8 @@ function readStoredEffort() {
 export function useAgentRun() {
   const msgs = ref([])
   const life = ref(null)
+  // 临时交流只显示在打开邀请的对话下，不追加到真实记录。
+  const turnMessages = computed(() => life.value?.messages ?? msgs.value)
   const steps = ref([])
   // 团队成员：主管（lead）的轨迹在 steps 里，每个成员各自一份
   const agents = ref([])
@@ -185,8 +187,8 @@ export function useAgentRun() {
       case 'thinking_delta':
         streamingEl = null
         if (!thinkingEl) {
-          msgs.value.push({ id: uid(), at: Date.now(), kind: 'thinking', text: '', streaming: true })
-          thinkingEl = msgs.value[msgs.value.length - 1]
+          turnMessages.value.push({ id: uid(), at: Date.now(), kind: 'thinking', text: '', streaming: true })
+          thinkingEl = turnMessages.value.at(-1)
         }
         thinkingEl.text += ev.text
         break
@@ -195,9 +197,9 @@ export function useAgentRun() {
         endThinking()
         if (!streamingEl) {
           // 回复头部显示模型 logo 与名字
-          msgs.value.push({ id: uid(), at: Date.now(), kind: 'agent', text: '', streaming: true, model: model.value,
+          turnMessages.value.push({ id: uid(), at: Date.now(), kind: 'agent', text: '', streaming: true, model: model.value,
             agentName: life.value?.title })
-          streamingEl = msgs.value[msgs.value.length - 1]
+          streamingEl = turnMessages.value.at(-1)
         }
         streamingEl.text += ev.text
         break
@@ -214,7 +216,7 @@ export function useAgentRun() {
           duration: 0
         })
         // 聊天里的调用卡片直接引用这一步，结果到达后会随之更新
-        msgs.value.push({
+        turnMessages.value.push({
           id: uid(), at: Date.now(),
           kind: 'chip',
           text: `调用 ${ev.name}`,
@@ -237,7 +239,7 @@ export function useAgentRun() {
         streamingEl = null
         markWaiting(agent, 'run_command')
         status.value = '等待确认'
-        msgs.value.push({
+        turnMessages.value.push({
           id: uid(), at: Date.now(),
           kind: 'approval',
           callId: ev.approvalId,
@@ -255,7 +257,7 @@ export function useAgentRun() {
         streamingEl = null
         markWaiting(null, 'ask_user')
         status.value = '等待回答'
-        msgs.value.push({
+        turnMessages.value.push({
           id: uid(), at: Date.now(),
           kind: 'question',
           callId: ev.questionId,
@@ -273,7 +275,7 @@ export function useAgentRun() {
         streamingEl = null
         const spawned = ensureAgent(ev.agentId)
         Object.assign(spawned, { role: ev.role, model: ev.model, task: ev.task, status: 'queued' })
-        msgs.value.push({ id: uid(), at: Date.now(), kind: 'system', sys: 'spawn', text: `已派给成员「${ev.role}」（${ev.model}）` })
+        turnMessages.value.push({ id: uid(), at: Date.now(), kind: 'system', sys: 'spawn', text: `已派给成员「${ev.role}」（${ev.model}）` })
         break
       }
 
@@ -292,7 +294,7 @@ export function useAgentRun() {
         const member = ensureAgent(ev.agentId)
         const text = `疑似卡住：${ev.reasons.join('；')}`
         member.timeline.push({ id: uid(), kind: 'alert', text })
-        msgs.value.push({ id: uid(), at: Date.now(), kind: 'system', sys: 'stall', text: `成员「${member.role}」${text}` })
+        turnMessages.value.push({ id: uid(), at: Date.now(), kind: 'system', sys: 'stall', text: `成员「${member.role}」${text}` })
         break
       }
 
@@ -301,7 +303,7 @@ export function useAgentRun() {
         const member = ensureAgent(ev.agentId)
         const text = reviewText(ev)
         member.timeline.push({ id: uid(), kind: 'review', text })
-        msgs.value.push({ id: uid(), at: Date.now(), kind: 'system', sys: 'review', text: `主管评价成员「${member.role}」：${text}` })
+        turnMessages.value.push({ id: uid(), at: Date.now(), kind: 'system', sys: 'review', text: `主管评价成员「${member.role}」：${text}` })
         break
       }
 
@@ -310,7 +312,7 @@ export function useAgentRun() {
         const member = ensureAgent(ev.agentId)
         const text = `[${INTERVENE_MODE[ev.mode] ?? ev.mode}] ${ev.summary}`
         member.timeline.push({ id: uid(), kind: 'intervention', text })
-        msgs.value.push({ id: uid(), at: Date.now(), kind: 'system', sys: 'intervene', text: `主管介入成员「${member.role}」：${text}` })
+        turnMessages.value.push({ id: uid(), at: Date.now(), kind: 'system', sys: 'intervene', text: `主管介入成员「${member.role}」：${text}` })
         break
       }
 
@@ -321,7 +323,7 @@ export function useAgentRun() {
         if (message.kind !== 'report' && message.kind !== 'ask') break
         const role = agentById(message.from)?.role ?? message.from
         const label = message.kind === 'report' ? '交付' : '求助'
-        msgs.value.push({ id: uid(), at: Date.now(), kind: 'system', sys: 'report', text: `成员「${role}」${label}：${clip(message.content, 160)}` })
+        turnMessages.value.push({ id: uid(), at: Date.now(), kind: 'system', sys: 'report', text: `成员「${role}」${label}：${clip(message.content, 160)}` })
         break
       }
 
@@ -333,7 +335,7 @@ export function useAgentRun() {
 
       case 'context_compacted': {
         const pct = Math.round(ev.before / ev.window * 100)
-        msgs.value.push({
+        turnMessages.value.push({
           id: uid(), at: Date.now(),
           kind: 'system',
           text: `上下文已达 ${pct}%，已压缩较早对话（约 ${formatTokens(ev.before)} → ${formatTokens(ev.after)} tokens）`
@@ -345,7 +347,7 @@ export function useAgentRun() {
       case 'run_end':
         finishRun(ev.status, ev.message, ev.detail)
         if (ev.usage) tokens.value += ev.usage.inputTokens + ev.usage.outputTokens
-        if (ev.truncated) msgs.value.push({ id: uid(), at: Date.now(), kind: 'system', text: '回答可能被截断' })
+        if (ev.truncated) turnMessages.value.push({ id: uid(), at: Date.now(), kind: 'system', text: '回答可能被截断' })
         break
     }
   }
@@ -369,11 +371,12 @@ export function useAgentRun() {
         // 还原失败时只显示这一轮任务
       }
     }
+    msgs.value = base
     if (run.life) {
       const offer = base.map(lifeOffer).find(o => o?.id === run.life.id)
-      life.value = { ...offer, id: run.life.id, title: offer?.title || '人生存档 · AI 模拟', base: base.length, start: run.life.start }
+      life.value = { ...offer, ...run.life, title: offer?.title || '人生存档 · AI 模拟', messages: [] }
     }
-    msgs.value = [...base, { id: uid(), at: Date.now(), kind: 'user', text: run.text }]
+    turnMessages.value.push({ id: uid(), at: Date.now(), kind: 'user', text: run.text })
     void startRun(run.text, true).then(advance)
   }
 
@@ -413,15 +416,14 @@ export function useAgentRun() {
     void launch(trimmed, 0, index)
   }
 
-  function openLife(offer) {
-    if (!conversationId.value || life.value || running.value || phoneRunning.value || newChatBusy.value || queue.value.length) return
-    life.value = { ...offer, base: msgs.value.length, start: true }
+  function openLife(offer, historyId) {
+    if ((!conversationId.value && !historyId) || life.value || running.value || phoneRunning.value || newChatBusy.value || queue.value.length) return
+    life.value = { ...offer, historyId, messages: [], start: true }
     run(offer.label)
   }
 
   function closeLife() {
     if (!life.value || running.value) return
-    msgs.value = msgs.value.slice(0, life.value.base)
     life.value = null
   }
 
@@ -446,10 +448,10 @@ export function useAgentRun() {
   async function postToChannel(content) {
     try {
       const { roles } = await postJson('/api/team/messages', { content })
-      msgs.value.push({ id: uid(), at: Date.now(), kind: 'system', sys: 'channel', text: `已发到频道 → ${roles.join('、')}` })
+      turnMessages.value.push({ id: uid(), at: Date.now(), kind: 'system', sys: 'channel', text: `已发到频道 → ${roles.join('、')}` })
       await loadChannel()
     } catch (error) {
-      msgs.value.push({ id: uid(), at: Date.now(), kind: 'system', text: `未发到频道（${error.message}），已加入队列` })
+      turnMessages.value.push({ id: uid(), at: Date.now(), kind: 'system', text: `未发到频道（${error.message}），已加入队列` })
       if (running.value) queue.value.push({ id: uid(), text: content })
       else void launch(content)
     }
@@ -508,7 +510,7 @@ export function useAgentRun() {
     thinkingEl = null
     running.value = true
     status.value = '执行中'
-    if (!resuming) msgs.value.push({ id: uid(), at: Date.now(), kind: 'user', text })
+    if (!resuming) turnMessages.value.push({ id: uid(), at: Date.now(), kind: 'user', text })
     activeController = new AbortController()
 
     let result = 'done'
@@ -520,7 +522,7 @@ export function useAgentRun() {
         // 推理强度取发出时的档位，排队中的消息不记住入队时的选择
         await streamAgentRun(text, {
           ...handlers,
-          life: life.value ? { id: life.value.id, start: life.value.start } : undefined,
+          life: life.value ? { id: life.value.id, start: life.value.start, historyId: life.value.historyId } : undefined,
           conversationId: conversationId.value,
           effort: effort.value === 'ultra' ? 'max' : effort.value,
           rewind: rewindIndex
@@ -533,19 +535,19 @@ export function useAgentRun() {
         status.value = '待命'
         if (conversationId.value) await restoreConversation(conversationId.value).catch(() => {})
       } else if (!started && error.status === 412) {
-        msgs.value.pop()
+        turnMessages.value.pop()
         status.value = '未发送'
         returnedText = text
         result = 'error'
       } else if (!started && error.status === 409 && phoneBusyMessage(error.message)) {
         // 手机发来的任务正在执行：请求没被受理。撤回刚加的用户消息，把文字交还给输入框，不重试
-        msgs.value.pop()
+        turnMessages.value.pop()
         phoneRunning.value = true
         returnedText = text
         result = 'phone-busy'
       } else if (!started && error.status === 409) {
         // 请求没被受理：撤回刚加的用户消息，等一会重发
-        msgs.value.pop()
+        turnMessages.value.pop()
         result = 'retry'
       } else {
         result = activeController.signal.aborted ? 'aborted' : 'error'
@@ -602,7 +604,7 @@ export function useAgentRun() {
       await postJson('/api/approvals', { id: callId, approved })
     } catch (error) {
       msg.resolved = null
-      msgs.value.push({ id: uid(), at: Date.now(), kind: 'system', text: `审批提交失败：${error.message}` })
+      turnMessages.value.push({ id: uid(), at: Date.now(), kind: 'system', text: `审批提交失败：${error.message}` })
     }
   }
 
@@ -731,7 +733,7 @@ export function useAgentRun() {
     status.value = result === 'done' ? '完成' : result === 'aborted' ? '已中止' : '错误'
     streamingEl = null
     thinkingEl = null
-    msgs.value.forEach(m => {
+    turnMessages.value.forEach(m => {
       if (m.streaming) m.streaming = false
       if (m.kind === 'question' && !m.resolved) m.resolved = 'dismissed'
     })
@@ -742,8 +744,8 @@ export function useAgentRun() {
         s.output = s.output || '用户已中止'
       }
     })
-    if (result === 'aborted') msgs.value.push({ id: uid(), at: Date.now(), kind: 'system', text: '对话已中止' })
-    if (result === 'error') msgs.value.push({ id: uid(), at: Date.now(), kind: 'system', text: message || '执行失败', detail })
+    if (result === 'aborted') turnMessages.value.push({ id: uid(), at: Date.now(), kind: 'system', text: '对话已中止' })
+    if (result === 'error') turnMessages.value.push({ id: uid(), at: Date.now(), kind: 'system', text: message || '执行失败', detail })
   }
 
   function detachConversation(id) {

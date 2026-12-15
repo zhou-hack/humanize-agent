@@ -122,7 +122,7 @@ const retryId = computed(() => {
 
 // 任务在跑、但模型还没给出任何可见内容时（刚发送、工具结果刚回来、思考刚结束），显示「思考中」占位
 const waiting = computed(() => {
-  if (props.view !== 'chat' || !props.composer.running) return false
+  if ((props.view !== 'chat' && !props.life) || !props.composer.running) return false
   const list = props.msgs
   const last = list.at(-1)
   if (!last) return false
@@ -140,7 +140,7 @@ const waiting = computed(() => {
 })
 
 watch([() => props.msgs, waiting, () => props.queued.length, () => props.channel.length, busyCount], () => {
-  if (props.view !== 'chat') return
+  if (props.view !== 'chat' && !props.life) return
   nextTick(() => {
     const el = scroller.value
     if (el) el.scrollTop = el.scrollHeight
@@ -216,7 +216,7 @@ defineExpose({
             :msg="m"
             :can-retry="m.id === retryId"
             :can-edit="view === 'chat' && !composer.running && !life"
-            :can-open-life="view === 'chat' && !composer.running && !composer.busy && !composer.phoneBusy && !life && !queued.length && Boolean(conversationId)"
+            :can-open-life="!composer.running && !composer.busy && !composer.phoneBusy && !life && !queued.length && Boolean(composer.historyId || conversationId)"
             @open-life="offer => emit('open-life', offer)"
             @edit="text => emit('edit', m.id, text)"
             @retry="emit('retry', m.id)"
@@ -257,7 +257,7 @@ defineExpose({
       </div>
       <div v-if="life" class="life-status" role="status">
         <span>{{ life.title }} · 临时交流</span>
-        <button class="link" :disabled="composer.running" @click="emit('close-life')">回到日常对话</button>
+        <button class="link" :disabled="composer.running" @click="emit('close-life')">{{ life.historyId ? '返回历史对话' : '回到日常对话' }}</button>
       </div>
       <Composer
         :simulating="Boolean(life)"

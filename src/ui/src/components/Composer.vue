@@ -98,7 +98,7 @@ function submit() {
   if (!canSend.value) return
   emit('send', composeRefText(refs.value, draft.value))
   // 切换成功会挂载实时输入框，失败则保留历史页的文字和引用。
-  if (props.historyId) return
+  if (props.historyId && !props.simulating) return
   draft.value = ''
   refs.value = []
   mention.value = null
