@@ -290,7 +290,7 @@ defineExpose({
       </Popover>
 
       <span class="grow"></span>
-      <span v-if="modelName" class="model">{{ modelName }}</span>
+      <span v-if="modelName && !simulating" class="model">{{ modelName }}</span>
       <span v-if="speed" class="model speed" title="最近一次生成速度">{{ speed }} token/s</span>
 
       <Popover v-if="!simulating" :open="openPop === 'eff'" align="right" width="300px" @close="close('eff')">

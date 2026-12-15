@@ -3,7 +3,7 @@ import { attachAgentRun, getHistoryMessages, getJson, getState, postJson, stream
 import { parseRefs } from '../convRefs'
 import { replayAgents, replayChannel, reviewText } from '../teamReplay'
 import { formatOutput, toViewMessages } from './useHistory'
-import { lifeOffer } from '../life'
+import { lifeIdentity, lifeOffer } from '../life'
 
 let seq = 0
 const uid = () => 'm' + (++seq)
@@ -178,6 +178,13 @@ export function useAgentRun() {
         speedMs = 0
         break
 
+      case 'life_start': {
+        const identity = lifeIdentity(ev)
+        if (life.value?.id === ev.id) Object.assign(life.value, identity)
+        else life.value = { ...identity, id: ev.id, start: true, messages: [] }
+        break
+      }
+
       case 'llm_speed':
         speedTokens += ev.outputTokens
         speedMs += ev.generationMs
@@ -198,7 +205,7 @@ export function useAgentRun() {
         if (!streamingEl) {
           // 回复头部显示模型 logo 与名字
           turnMessages.value.push({ id: uid(), at: Date.now(), kind: 'agent', text: '', streaming: true, model: model.value,
-            agentName: life.value?.title })
+            agentName: life.value?.title, rewind: life.value?.rewind })
           streamingEl = turnMessages.value.at(-1)
         }
         streamingEl.text += ev.text
@@ -564,6 +571,8 @@ export function useAgentRun() {
   // 一次任务结束后决定发哪条排队消息。
   // 手动中止或出错后暂停自动发送；「立即发送」触发的中止不算，其余排队消息照常自动发出
   function advance(result) {
+    // 日常对话里已排队的消息不能自动发给刚进入的过去分身。
+    if (life.value) return
     const interrupting = interruptItem !== undefined
     const next = interruptItem ?? (paused.value || result !== 'done' ? undefined : queue.value[0])
     interruptItem = undefined

@@ -68,7 +68,7 @@ const displayMsgs = computed(() => {
     if (m.kind !== 'user') continue
     for (const r of parseRefs(m.text).refs) if (r.kind === 'conversation' && r.title) titles.set(r.id, r.title)
   }
-  for (const m of withLifeOffers(props.msgs)) {
+  for (const m of withLifeOffers(props.msgs, props.life?.id)) {
     if (m.kind === 'chip' && m.step) {
       let i = out.length - 1
       while (i >= 0 && out[i].kind === 'thinking') i--
@@ -224,7 +224,7 @@ defineExpose({
             @answer="(id, answers) => emit('answer', id, answers)" />
         </TransitionGroup>
         <div v-if="waiting && !team" class="think-live" role="status"><ToolIcon name="thinking" />思考中…</div>
-        <div v-for="q in team ? [] : queued" :key="q.id" class="m m-user m-queued">
+        <div v-for="q in team || life ? [] : queued" :key="q.id" class="m m-user m-queued">
           <div class="msg-u q" tabindex="0">
             <span class="q-text">{{ q.text }}</span>
             <span class="q-act">

@@ -104,10 +104,16 @@ function copyText(text) {
     </template>
 
     <div v-else-if="msg.kind === 'agent'" class="msg-a">
-      <div v-if="msg.model" class="msg-who">
-        <ModelAvatar :model="msg.model" :name="msg.agentName" :size="26" />
+      <div v-if="msg.model || msg.agentName" class="msg-who">
+        <span v-if="msg.rewind" class="rewind-avatar" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 11a9 9 0 1 1 2.5 7M3 5v6h6M12 7v5l3 2"/>
+          </svg>
+        </span>
+        <ModelAvatar v-else :model="msg.model" :name="msg.agentName" :size="26" />
         <span class="nm">{{ msg.agentName || msg.model }}</span>
-        <span v-if="!msg.agentName" class="ai-tag">AI</span>
+        <span v-if="!msg.agentName || msg.rewind" class="ai-tag">AI</span>
+        <span v-if="msg.rewind" class="ai-tag rewind-tag">回溯</span>
         <span v-if="timeText" class="tm">{{ timeText }}</span>
       </div>
       <div class="markdown" v-html="agentHtml"></div>
@@ -119,7 +125,7 @@ function copyText(text) {
         <button v-if="canRetry" class="tool-btn" title="重试" aria-label="重试" @click="emit('retry')">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
         </button>
-        <span v-if="timeText && !msg.model" class="msg-time">{{ timeText }}</span>
+        <span v-if="timeText && !msg.model && !msg.agentName" class="msg-time">{{ timeText }}</span>
       </div>
     </div>
 
