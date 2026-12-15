@@ -11,6 +11,7 @@ import {
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { AgentEvent, AgentRunOptions } from '../../agent/index.js'
+import { lifeHistory } from '../../agent/life.js'
 import { assertNonSensitivePath } from '../../tools/tool_calling/command_tools/readonly_paths.js'
 import { MAX_FILE_BYTES } from '../../relay/client.js'
 import { EditedFiles } from '../../relay/edited_files.js'
@@ -461,8 +462,15 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
         if (!conversation) throw new HttpError(404, '历史会话不存在')
         const offset = integerParam(url, 'offset', 0, 0, Number.MAX_SAFE_INTEGER)
         const limit = integerParam(url, 'limit', 50, 1, 100)
+        const page = getConversationMessages(options.memory.store, id, offset, limit, true)
+        if (options.memory.growth && page.messages.some(m => m.role === 'user')) {
+          const entries = lifeHistory(options.memory.store, id, offset, limit)
+          page.messages.forEach((message, i) => {
+            if (entries[i]) Object.assign(message, { life: entries[i] })
+          })
+        }
         sendJson(response, 200, {
-          ...getConversationMessages(options.memory.store, id, offset, limit, true),
+          ...page,
           conversation: historyConversation(conversation),
           read_only: !isCurrent
         })

@@ -27,10 +27,31 @@ export interface LifeIdentity {
   id: string
   mode: Mode
   date: string
+  quote?: string
 }
 
 function date(at: number): string {
   return new Date(at).toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' })
+}
+
+function identity(id: string, mode: Mode, at: number, evidence: string): LifeIdentity {
+  return { id, mode, date: date(at), ...(mode === 'branch' ? {} : { quote: evidence }) }
+}
+
+// 只给网页当前页补充仍有效的来源。直接进入时没有助手或工具消息，重开入口跟随提问。
+export function lifeHistory(store: MemoryStore, conversationId: string, offset: number, limit: number) {
+  const rows = store.database.prepare(`
+    SELECT o.id, o.mode, s.created_at AS at, o.evidence,
+      coalesce((SELECT role FROM messages n WHERE n.conversation_id = ? AND n.id > o.turn_id
+        ORDER BY n.id LIMIT 1), 'user') = 'user' AS direct
+    FROM (SELECT id FROM messages WHERE conversation_id = ? ORDER BY id LIMIT ? OFFSET ?) m
+    LEFT JOIN life_offers o ON o.turn_id = m.id
+    LEFT JOIN messages s ON s.id = o.source_id AND s.role = 'user' AND instr(s.text, o.evidence) > 0
+      AND NOT EXISTS (SELECT 1 FROM life_excluded x WHERE x.message_id = s.id)
+    ORDER BY m.id`).all(conversationId, conversationId, limit, offset)
+  return rows.map(row => row.at == null ? undefined : {
+    ...identity(String(row.id), row.mode as Mode, Number(row.at), String(row.evidence)), direct: Boolean(row.direct)
+  })
 }
 
 // 只在本人明确要求回看时按日期扩大检索，避免把“上个月改了代码”当成邀请。
@@ -225,7 +246,7 @@ export class LifeMemory {
 
   identity(id: string, conversationId: string): LifeIdentity {
     const row = this.lookup(id, conversationId)
-    return { id, mode: row.mode, date: date(row.at) }
+    return identity(id, row.mode, row.at, row.evidence)
   }
 
   // 直接点名时，用户已在对分身说话。点击或接受邀请时，不带入邀请前的普通聊天。
