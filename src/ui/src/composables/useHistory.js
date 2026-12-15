@@ -227,7 +227,8 @@ export function toViewMessages(conversationId, offset, messages, calls = new Map
     const status = result?.ok === true ? 'ok' : result?.ok === false ? 'err' : 'saved'
     const output = status === 'saved' ? message.text : formatOutput(result.ok ? result.data : result.error)
     out.push({ id, at, kind: 'chip', tool: name, text: '调用 ' + name,
-      step: { id: tool?.id ?? id, name, args: call?.input, status, output } })
+      step: { id: tool?.id ?? id, name, args: call?.input, status, output,
+        ...(name === 'offer_life_save' && result?.ok ? { life: result.data } : {}) } })
   })
   return out
 }

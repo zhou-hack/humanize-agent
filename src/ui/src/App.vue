@@ -16,6 +16,7 @@ import { useToast } from './composables/useToast'
 import { getJson } from './api'
 
 const {
+  life, openLife, closeLife,
   msgs, steps, agents, channel, activeMembers, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy,
   workspace, liveTitle, queue, conversationId, restoreConversation, detachConversation, teamMode, teamAvailable, phoneRunning,
  initialize, setMode, setTeamMode, run, rewind, sendNow, stop, decide, answerQuestion, changeWorkspace, newChatIn, resumeChat,
@@ -141,7 +142,8 @@ const groups = computed(() => {
 const composerProps = computed(() => ({
   running: running.value,
   historyId: history.selected.value?.id,
-  busy: newChatBusy.value || (viewingHistory.value && (running.value || history.messagesLoading.value || Boolean(history.messagesError.value))),
+  busy: newChatBusy.value || (!viewingHistory.value && Boolean(life.value) && (running.value || life.value.start))
+    || (viewingHistory.value && (running.value || history.messagesLoading.value || Boolean(history.messagesError.value))),
   // 手机发来的任务正在执行时会话被占用，输入框暂时不能发送
   phoneBusy: phoneRunning.value,
   mode: mode.value,
@@ -468,6 +470,9 @@ async function handleHistoryAction(conversation, action) {
       :weixin-history="history.selected.value?.source === 'weixin' && history.selected.value.status === 'active'"
       :queued="view === 'chat' ? queue : []"
       :composer="composerProps"
+      :life="view === 'chat' ? life : null"
+      @open-life="openLife"
+      @close-life="closeLife"
       @send="handleSend"
       @stop="stop"
       @send-now="sendNow"

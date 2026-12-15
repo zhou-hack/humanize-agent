@@ -12,11 +12,13 @@ import PhoneShare from './PhoneShare.vue'
 import { argSummary } from '../toolSummary'
 import { parseRefs } from '../convRefs'
 import { homeIntro } from '../homeIntro'
+import { withLifeOffers } from '../life'
 
 const props = defineProps({
   view: { type: String, default: 'home' },
   title: { type: String, default: '' },
   msgs: { type: Array, required: true },
+  life: Object,
   conversationId: String,
   sideClosed: Boolean,
   traceOpen: Boolean,
@@ -35,6 +37,7 @@ const props = defineProps({
   leadModel: { type: String, default: '' }
 })
 const emit = defineEmits([
+  'open-life', 'close-life',
   'growth', 'send', 'stop', 'send-now', 'retry', 'edit', 'decide', 'answer', 'open-side', 'toggle-trace', 'fork',
   'update:mode', 'update:effort', 'select-workspace', 'history-more', 'history-retry', 'open-relay'
 ])
@@ -65,7 +68,7 @@ const displayMsgs = computed(() => {
     if (m.kind !== 'user') continue
     for (const r of parseRefs(m.text).refs) if (r.kind === 'conversation' && r.title) titles.set(r.id, r.title)
   }
-  for (const m of props.msgs) {
+  for (const m of withLifeOffers(props.msgs)) {
     if (m.kind === 'chip' && m.step) {
       let i = out.length - 1
       while (i >= 0 && out[i].kind === 'thinking') i--
@@ -109,7 +112,7 @@ watch(() => props.view, (view, _, cleanup) => {
 
 // 重试只给实时对话里、任务已结束时的最后一条回复
 const retryId = computed(() => {
-  if (props.view !== 'chat' || props.composer.running) return ''
+  if (props.view !== 'chat' || props.composer.running || props.life) return ''
   for (let i = props.msgs.length - 1; i >= 0; i--) {
     if (props.msgs[i].kind === 'agent') return props.msgs[i].id
     if (props.msgs[i].kind === 'user') return ''
@@ -212,7 +215,9 @@ defineExpose({
             :key="m.id"
             :msg="m"
             :can-retry="m.id === retryId"
-            :can-edit="view === 'chat' && !composer.running"
+            :can-edit="view === 'chat' && !composer.running && !life"
+            :can-open-life="view === 'chat' && !composer.running && !composer.busy && !composer.phoneBusy && !life && !queued.length && Boolean(conversationId)"
+            @open-life="offer => emit('open-life', offer)"
             @edit="text => emit('edit', m.id, text)"
             @retry="emit('retry', m.id)"
             @decide="(id, ok) => emit('decide', id, ok)"
@@ -250,7 +255,12 @@ defineExpose({
         <span>正在处理手机发来的任务，结束后可以继续在这里对话。</span>
         <button class="link" @click="emit('open-relay')">查看进度</button>
       </div>
+      <div v-if="life" class="life-status" role="status">
+        <span>{{ life.title }} · 临时交流</span>
+        <button class="link" :disabled="composer.running" @click="emit('close-life')">回到日常对话</button>
+      </div>
       <Composer
+        :simulating="Boolean(life)"
         :key="composer.historyId ?? 'live'"
         ref="composerRef"
         v-bind="composer"

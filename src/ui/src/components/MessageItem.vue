@@ -12,8 +12,8 @@ import { formatMessageTime } from '../time'
 const STATUS = { running: '执行中', ok: '成功', err: '失败', wait: '等待', saved: '已记录' }
 import { renderMarkdown } from '../markdown'
 
-const props = defineProps({ msg: { type: Object, required: true }, canRetry: Boolean, canEdit: Boolean })
-const emit = defineEmits(['decide', 'answer', 'retry', 'edit'])
+const props = defineProps({ msg: { type: Object, required: true }, canRetry: Boolean, canEdit: Boolean, canOpenLife: Boolean })
+const emit = defineEmits(['decide', 'answer', 'retry', 'edit', 'open-life'])
 
 // 点击自己发出的消息可以改写并重新生成
 const editing = ref(false)
@@ -107,7 +107,7 @@ function copyText(text) {
       <div v-if="msg.model" class="msg-who">
         <ModelAvatar :model="msg.model" :name="msg.agentName" :size="26" />
         <span class="nm">{{ msg.agentName || msg.model }}</span>
-        <span class="ai-tag">AI</span>
+        <span v-if="!msg.agentName" class="ai-tag">AI</span>
         <span v-if="timeText" class="tm">{{ timeText }}</span>
       </div>
       <div class="markdown" v-html="agentHtml"></div>
@@ -123,6 +123,10 @@ function copyText(text) {
       </div>
     </div>
 
+    <button v-else-if="msg.kind === 'life'" class="life-invite" :disabled="!canOpenLife"
+      @click="emit('open-life', msg.offer)">
+      <ToolIcon name="offer_life_save" />{{ msg.offer.label }}<span aria-hidden="true">→</span>
+    </button>
     <details v-else-if="msg.kind === 'chip' && msg.step" class="call" :class="status">
       <summary>
         <ToolIcon :name="msg.tool" />

@@ -14,6 +14,7 @@ import { pickDirectory } from '../api'
 
 const props = defineProps({
   historyId: String,
+  simulating: Boolean,
   running: Boolean,
   busy: Boolean,
   mode: { type: String, default: 'workspace' },
@@ -43,6 +44,15 @@ const picking = ref(false)
 const refs = ref([])
 const mention = ref(null)
 const activeIdx = ref(0)
+let ordinaryDraft
+watch(() => props.simulating, active => {
+  if (active) ordinaryDraft = { text: draft.value, refs: refs.value }
+  draft.value = active ? '' : ordinaryDraft?.text ?? ''
+  refs.value = active ? [] : ordinaryDraft?.refs ?? []
+  mention.value = null
+  openPop.value = null
+  nextTick(() => input.value?.focus())
+})
 const items = computed(() => mention.value ? mentionItems(mention.value.query, props.conversations, { skills: props.skills, mcpServers: props.mcpServers, members: props.members }) : [])
 // 手机任务执行时会话被占用：和工作区、权限按钮一样，这段时间都不能操作
 const locked = computed(() => props.running || props.busy || props.phoneBusy)
@@ -52,6 +62,7 @@ const modeLabel = computed(() => props.mode === 'workspace' ? '工作区' : '审
 const toChannel = computed(() => props.running && props.members.length > 0 && !refs.value.length
   && (props.group || draft.value.trim().startsWith('@')))
 const placeholder = computed(() => {
+  if (props.simulating) return '说说你的想法，结束后不保留这段交流…'
   if (props.phoneBusy) return '正在处理手机发来的任务，结束后才能在这里发消息…'
   if (props.historyId) return '继续这条对话…'
   if (props.group) {
@@ -110,7 +121,7 @@ function addRef(item) {
 // 输入、移动光标时重新判断是否处于 @ 查询中
 function syncMention() {
   const el = input.value
-  const found = el && !props.busy ? findMention(draft.value, el.selectionStart ?? draft.value.length) : null
+  const found = el && !props.busy && !props.simulating ? findMention(draft.value, el.selectionStart ?? draft.value.length) : null
   if (found?.query !== mention.value?.query || found?.start !== mention.value?.start) activeIdx.value = 0
   mention.value = found
 }
@@ -236,6 +247,7 @@ defineExpose({
     <textarea
       ref="input"
       v-model="draft"
+      :maxlength="simulating ? 3000 : undefined"
       :readonly="Boolean(historyId && busy)"
       class="box-input" aria-label="对话内容"
       :placeholder="placeholder"
@@ -248,7 +260,7 @@ defineExpose({
       @blur="mention = null"></textarea>
 
     <div class="bar">
-      <Popover :open="openPop === 'ws'" align="left" width="340px" @close="close('ws')">
+      <Popover v-if="!simulating" :open="openPop === 'ws'" align="left" width="340px" @close="close('ws')">
         <template #trigger>
           <button class="chip" :class="{ open: openPop === 'ws' || picking }" :disabled="locked || picking" :title="workspace" @click="chooseWorkspace">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
@@ -259,7 +271,7 @@ defineExpose({
         <WorkspacePicker :open="openPop === 'ws'" :current="workspace" @select="pickWorkspace" @close="close('ws')" />
       </Popover>
 
-      <Popover :open="openPop === 'perm'" align="left" width="190px" @close="close('perm')">
+      <Popover v-if="!simulating" :open="openPop === 'perm'" align="left" width="190px" @close="close('perm')">
         <template #trigger>
           <button class="chip" :class="{ open: openPop === 'perm' }" :disabled="locked || modeBusy" @click="toggle('perm')">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 4.5 3.2 7.8 8 9 4.8-1.2 8-4.5 8-9V6z"/></svg>
@@ -281,7 +293,7 @@ defineExpose({
       <span v-if="modelName" class="model">{{ modelName }}</span>
       <span v-if="speed" class="model speed" title="最近一次生成速度">{{ speed }} token/s</span>
 
-      <Popover :open="openPop === 'eff'" align="right" width="300px" @close="close('eff')">
+      <Popover v-if="!simulating" :open="openPop === 'eff'" align="right" width="300px" @close="close('eff')">
         <template #trigger>
           <button class="chip" :class="{ open: openPop === 'eff', ultra: effort === 'ultra' }" :aria-label="'推理强度：' + effortLabel(effort)" :disabled="locked" @click="toggle('eff')">
             <span class="eff-label">推理强度</span><b>{{ effortLabel(effort) }}</b>
@@ -296,7 +308,7 @@ defineExpose({
 
       <template v-if="running">
         <!-- 任务运行中仍可输入并发送：消息先排队，当前任务结束后自动发出；@ 开头的直接进频道 -->
-        <button
+        <button v-if="!simulating"
           class="send queue"
           :class="{ ready: canSend }"
           :title="sendTitle"

@@ -3,6 +3,7 @@ import { attachAgentRun, getHistoryMessages, getJson, getState, postJson, stream
 import { parseRefs } from '../convRefs'
 import { replayAgents, replayChannel, reviewText } from '../teamReplay'
 import { formatOutput, toViewMessages } from './useHistory'
+import { lifeOffer } from '../life'
 
 let seq = 0
 const uid = () => 'm' + (++seq)
@@ -20,6 +21,7 @@ function readStoredEffort() {
 
 export function useAgentRun() {
   const msgs = ref([])
+  const life = ref(null)
   const steps = ref([])
   // 团队成员：主管（lead）的轨迹在 steps 里，每个成员各自一份
   const agents = ref([])
@@ -193,7 +195,8 @@ export function useAgentRun() {
         endThinking()
         if (!streamingEl) {
           // 回复头部显示模型 logo 与名字
-          msgs.value.push({ id: uid(), at: Date.now(), kind: 'agent', text: '', streaming: true, model: model.value })
+          msgs.value.push({ id: uid(), at: Date.now(), kind: 'agent', text: '', streaming: true, model: model.value,
+            agentName: life.value?.title })
           streamingEl = msgs.value[msgs.value.length - 1]
         }
         streamingEl.text += ev.text
@@ -223,6 +226,7 @@ export function useAgentRun() {
       case 'tool_result': {
         const step = steps.value.find(s => s.id === ev.callId)
         if (step) {
+          if (step.name === 'offer_life_save' && ev.result.ok) step.life = ev.result.data
           step.status = ev.result.ok ? 'ok' : 'err'
           step.output = formatOutput(ev.result.ok ? ev.result.data : ev.result.error)
         }
@@ -365,6 +369,10 @@ export function useAgentRun() {
         // 还原失败时只显示这一轮任务
       }
     }
+    if (run.life) {
+      const offer = base.map(lifeOffer).find(o => o?.id === run.life.id)
+      life.value = { ...offer, id: run.life.id, title: offer?.title || '人生存档 · AI 模拟', base: base.length, start: run.life.start }
+    }
     msgs.value = [...base, { id: uid(), at: Date.now(), kind: 'user', text: run.text }]
     void startRun(run.text, true).then(advance)
   }
@@ -394,6 +402,7 @@ export function useAgentRun() {
   // 中止或出错后暂停自动发送，排队消息留在对话里，悬浮可点「立即发送」。
   // 从第 index 条用户消息起改写：丢弃它及之后的内容，用新文本重新生成
   function rewind(index, text) {
+    if (life.value) return
     const trimmed = text?.trim()
     if (!trimmed || running.value || newChatBusy.value) return
     const target = msgs.value.filter(m => m.kind === 'user')[index]
@@ -404,9 +413,21 @@ export function useAgentRun() {
     void launch(trimmed, 0, index)
   }
 
+  function openLife(offer) {
+    if (!conversationId.value || life.value || running.value || phoneRunning.value || newChatBusy.value || queue.value.length) return
+    life.value = { ...offer, base: msgs.value.length, start: true }
+    run(offer.label)
+  }
+
+  function closeLife() {
+    if (!life.value || running.value) return
+    msgs.value = msgs.value.slice(0, life.value.base)
+    life.value = null
+  }
+
   function run(text) {
     const trimmed = text?.trim()
-    if (!trimmed || newChatBusy.value) return
+    if (!trimmed || newChatBusy.value || (life.value && running.value)) return
     if (running.value) {
       // 多 Agent 模式下运行中发消息：直接进频道（@ 成员即投递给它，不 @ 发给所有人），不等任务结束。
       // 没有成员在跑时照旧排队
@@ -499,6 +520,7 @@ export function useAgentRun() {
         // 推理强度取发出时的档位，排队中的消息不记住入队时的选择
         await streamAgentRun(text, {
           ...handlers,
+          life: life.value ? { id: life.value.id, start: life.value.start } : undefined,
           conversationId: conversationId.value,
           effort: effort.value === 'ultra' ? 'max' : effort.value,
           rewind: rewindIndex
@@ -703,6 +725,7 @@ export function useAgentRun() {
   }
 
   function finishRun(result, message, detail) {
+    if (life.value && result === 'done') life.value.start = false
     running.value = false
     void refreshConversationId()
     status.value = result === 'done' ? '完成' : result === 'aborted' ? '已中止' : '错误'
@@ -730,6 +753,7 @@ export function useAgentRun() {
   }
 
   function resetLocal() {
+    life.value = null
     msgs.value = []
     steps.value = []
     agents.value = []
@@ -763,6 +787,7 @@ export function useAgentRun() {
   }
 
   return {
+    life, openLife, closeLife,
     msgs, steps, agents, channel, activeMembers, tokens, status, running, newChatBusy, effort, model, speed, mode, modeBusy, workspace,
     defaultWorkspace, liveTitle, queue, teamMode, teamAvailable, phoneRunning,
     conversationId, restoreConversation, detachConversation,

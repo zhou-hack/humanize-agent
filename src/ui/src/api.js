@@ -150,12 +150,13 @@ export async function setHistoryArchived(id, archived) {
   return expectJson(response)
 }
 
-export async function streamAgentRun(text, { signal, effort, rewind, conversationId, onEvent }) {
+export async function streamAgentRun(text, { signal, effort, rewind, conversationId, life, onEvent }) {
   const response = await fetch('/api/runs', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       text,
+      ...(life ? { life } : {}),
       ...(conversationId ? { expected_conversation_id: conversationId } : {}),
       ...(effort ? { effort } : {}),
       ...(rewind !== undefined ? { rewind_user_index: rewind } : {})

@@ -16,6 +16,7 @@ const ALIAS = {
   stat_path: 'folder',
   create_directory: 'folder',
   remember: 'memory',
+  offer_life_save: 'memory',
   forget_memory: 'memory',
   list_memory: 'memory',
   search_memory: 'memory',
