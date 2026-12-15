@@ -770,12 +770,16 @@ export async function createUiRuntime(options: UiRuntimeOptions): Promise<UiRunt
           let life: AgentRunOptions['life']
           if (body.life !== undefined) {
             const value = body.life as Record<string, unknown> | null
+            const historyId = value?.historyId
+            if (historyId !== undefined && (typeof historyId !== 'string' || !historyId || historyId.length > 128)) {
+              throw new HttpError(400, '历史对话编号无效')
+            }
             if (typeof value?.id !== 'string' || !/^[a-f0-9-]{36}$/.test(value.id)
               || typeof value.start !== 'boolean' || body.rewind_user_index !== undefined
-              || !body.expected_conversation_id || body.text.length > 3000) {
+              || (!historyId && !body.expected_conversation_id) || body.text.length > 3000) {
               throw new HttpError(400, '请检查存档和消息长度（最多 3000 字）')
             }
-            life = { id: value.id, start: value.start }
+            life = { id: value.id, start: value.start, historyId }
           }
           if (body.expected_conversation_id !== undefined && body.expected_conversation_id !== options.memory.currentConversationId) {
             throw new HttpError(412, '当前对话已切换，请重新打开要继续的对话')
@@ -1329,7 +1333,7 @@ async function runAgent(options: RunAgentOptions): Promise<void> {
         : {})
     })
   } finally {
-    options.recordWorkspace()
+    if (!options.life) options.recordWorkspace()
     options.rejectPendingApprovals()
     options.clearActive()
     for (const subscriber of run.subscribers) {

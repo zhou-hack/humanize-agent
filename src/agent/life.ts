@@ -20,6 +20,7 @@ type Candidate = {
 export interface LifeTurn {
   id: string
   start: boolean
+  historyId?: string
 }
 
 function date(at: number): string {

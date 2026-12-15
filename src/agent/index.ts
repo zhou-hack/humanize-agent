@@ -220,9 +220,10 @@ export class Agent {
     try {
       throwIfAborted(signal)
       await this.options.memory?.initialize()
-      const conversation = this.options.memory
-        ? await this.options.memory.startConversation()
-        : { id: '' }
+      // 查看历史邀请时仅核对它所属的会话，不切换或重开历史。
+      const conversation = runOptions.life?.historyId
+        ? { id: runOptions.life.historyId }
+        : this.options.memory ? await this.options.memory.startConversation() : { id: '' }
       throwIfAborted(signal)
       const life = runOptions.webChat ? this.options.life : undefined
       if (runOptions.life) {
