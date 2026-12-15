@@ -90,6 +90,7 @@ async function main(): Promise<void> {
         settings: relaySettings,
         view: () => relayRuntime.view(),
         campus: () => relayRuntime.campus(),
+        archive: () => relayRuntime.archive(),
         start: () => desktop ? desktop.start() : relayRuntime.start(),
         stop: () => desktop && !closing ? desktop.disable() : relayRuntime.stop(),
         unpair: () => desktop ? desktop.disable(true) : relayRuntime.unpair()

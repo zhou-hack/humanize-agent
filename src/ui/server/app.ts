@@ -63,7 +63,7 @@ export interface UiRuntimeOptions {
   searchConfig?: Pick<SearchConfig, 'view' | 'update'>
   weixin?: WeixinRuntime
   /** 提供后启用「手机转交」接口：Relay 地址设置，以及在界面里开启、关闭桥接。 */
-  relay?: Pick<RelayRuntime, 'view' | 'start' | 'stop' | 'unpair' | 'campus'> & { settings: RelaySettings }
+  relay?: Pick<RelayRuntime, 'view' | 'start' | 'stop' | 'unpair' | 'campus' | 'archive'> & { settings: RelaySettings }
   /** 电脑界面续聊的同步记录；缺省写入 src/data/computer-sync.json。 */
   computerSync?: ComputerSync
   staticRoot?: string
@@ -909,14 +909,15 @@ async function handleRelay(
   relay: NonNullable<UiRuntimeOptions['relay']>
 ): Promise<void> {
   const route = url.pathname.slice('/api/relay'.length)
-  if (route === '/campus') {
-    if (request.method !== 'GET') throw new HttpError(405, '校园看板仅供查看')
+  if (route === '/campus' || route === '/archive') {
+    if (request.method !== 'GET') throw new HttpError(405, '手机数据仅供查看')
     const host = request.headers.host ?? ''
     if (!/^(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(host) ||
         (request.headers.origin && request.headers.origin !== 'http://' + host)) {
-      throw new HttpError(403, '校园看板仅允许本机页面访问')
+      throw new HttpError(403, '手机数据仅允许本机页面访问')
     }
-    const snapshot = await relay.campus().catch(() => { throw new HttpError(500, '读取校园看板失败') })
+    const snapshot = await (route === '/campus' ? relay.campus() : relay.archive())
+      .catch(() => { throw new HttpError(500, '读取手机数据失败') })
     sendJson(response, 200, snapshot)
     return
   }

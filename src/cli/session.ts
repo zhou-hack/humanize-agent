@@ -11,6 +11,7 @@ import {
   type AgentRunResult
 } from '../agent/index.js'
 import type { LlmClient } from '../llm/types.js'
+import { phoneArchiveTool } from '../relay/phone_archive.js'
 import { campusTool } from '../relay/campus.js'
 import { renderPrompt } from '../prompt/loader.js'
 import { createMemoryTools, type MemoryService } from '../memory/index.js'
@@ -272,6 +273,7 @@ async function buildAgent(
   const baseTools = [
     ...sessionTools,
     campusTool(),
+    phoneArchiveTool(),
     ...(options.memory.growth ? [options.memory.growth.tool()] : []),
     ...createMemoryTools({ store: options.memory.store, core: options.memory.core }),
     ...(options.askUser ? createAskUserTools({ requestAnswer: options.askUser }) : []),

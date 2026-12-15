@@ -1,5 +1,6 @@
 import { Bridge, type BridgeEvent, type BridgeOptions, type BridgeStatus } from '../../bridge/bridge.js'
 import { IdentityStore } from '../../bridge/identity.js'
+import { validateArchive } from '../../relay/phone_archive.js'
 import { validateCampus } from '../../relay/campus.js'
 import { ComputerSync } from '../../relay/computer_sync.js'
 import { RelayClient } from '../../relay/client.js'
@@ -86,6 +87,13 @@ export class RelayRuntime {
     return { running: !!this.bridge, busy: !!this.currentTask, phase: this.phase }
   }
 
+  async archive() {
+    const snapshot = await (await this.identityStore).archive()
+    if (!snapshot?.archive) return { archive: null }
+    validateArchive(snapshot, 0)
+    return { archive: snapshot.archive, updated_at: snapshot.updated_at, revision: snapshot.revision }
+  }
+
   async campus() {
     const snapshot = await (await this.identityStore).campus()
     if (!snapshot?.board) return { board: null }
@@ -100,7 +108,7 @@ export class RelayRuntime {
     try {
       sync = [this.bridge && this.phase === 'online' && !this.relay?.computerMessagesV2 ? '旧版服务仅同步正文' : '',
         this.phase === 'online' && this.relay?.computerMessagesV2 && !this.relay.computerFiles ? '服务不支持文件交付' : '',
-        this.sync.status(), this.bridge?.campusStatus].filter(Boolean).join('，')
+        this.sync.status(), this.bridge?.campusStatus, this.bridge?.archiveStatus].filter(Boolean).join('，')
     } catch {
       sync = '同步队列不可用'
     }

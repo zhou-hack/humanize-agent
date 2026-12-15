@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { DEFAULT_AGENT_BASE_URL } from './agent.js'
 import { IdentityStore, type DeviceIdentity } from './identity.js'
 import { RelayClient, RelayError, type RelayTask } from '../relay/client.js'
+import { validateArchive } from '../relay/phone_archive.js'
 import { validateCampus } from '../relay/campus.js'
 import { ComputerSync } from '../relay/computer_sync.js'
 import { TaskAbandoned, TaskExecutor, type TaskOutcome } from './executor.js'
@@ -264,7 +265,7 @@ export class Bridge {
     let previousPollAt = 0
     while (!this.signal.aborted) {
       try {
-        await this.refreshCampus()
+        await this.refreshPhoneData()
         if (!this.poll) {
           // 暂停领取：保持心跳，避免 30 秒没有签名请求而显示离线
           await this.relay.heartbeat()
@@ -277,7 +278,7 @@ export class Bridge {
         // 之前断开过：现在能正常领取，通信已恢复
         if (this.status.phase === 'paused') this.setStatus('online', '已连接 Relay')
         if (task) {
-          await this.refreshCampus()
+          await this.refreshPhoneData()
           await this.runTask(task)
           continue
         }
@@ -311,6 +312,29 @@ export class Bridge {
   private async throttlePoll(startedAt: number): Promise<void> {
     const remaining = this.timing.minPollIntervalMs - (Date.now() - startedAt)
     if (remaining > 0) await sleep(remaining, this.signal).catch(() => undefined)
+  }
+
+  private archiveRevision: number | undefined
+  archiveStatus = ''
+
+  private async refreshPhoneData(): Promise<void> {
+    await this.refreshCampus()
+    if (!this.relay.archiveSupported || !this.identity?.deviceId || this.signal.aborted) return
+    try {
+      const after = this.archiveRevision ?? 0
+      const snapshot = await this.relay.archive(after)
+      validateArchive(snapshot, after)
+      if (snapshot.archive !== undefined && this.archiveRevision !== snapshot.revision) {
+        await this.identityStore.saveArchive(this.identity.deviceId, snapshot)
+        this.archiveRevision = snapshot.revision
+        this.archiveStatus = snapshot.archive
+          ? '已同步 ' + snapshot.archive.chats.length + ' 条手机对话和手机记忆' : '未同步手机聊天与记忆'
+      }
+    } catch (error) {
+      if (error instanceof RelayError && error.status === 401) throw error
+      this.archiveStatus = '手机聊天与记忆更新失败，将重试'
+      this.archiveRevision = undefined
+    }
   }
 
   private campusRevision: number | undefined

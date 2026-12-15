@@ -346,14 +346,20 @@ export class RelayClient {
 
   /** 设备心跳：只刷新在线状态，不续任务租约。 */
   computerMessagesV2 = false
+  archiveSupported = false
   campusSupported = false
   computerFiles = false
 
   async heartbeat(): Promise<void> {
-    const response = await this.json<{ computer_messages_version?: number; campus_version?: number; computer_files_version?: number }>({ method: 'POST', path: '/api/v1/devices/heartbeat' })
+    const response = await this.json<{ computer_messages_version?: number; campus_version?: number; archive_version?: number; computer_files_version?: number }>({ method: 'POST', path: '/api/v1/devices/heartbeat' })
     this.computerMessagesV2 = response.computer_messages_version === 2
+    this.archiveSupported = response.archive_version === 1
     this.campusSupported = response.campus_version === 1
     this.computerFiles = response.computer_files_version === 1
+  }
+
+  async archive(after: number): Promise<import('./phone_archive.js').ArchiveSnapshot> {
+    return this.json({ method: 'GET', path: '/api/v1/archive?after=' + after, timeoutMs: 10000 })
   }
 
   async campus(after: number): Promise<import('./campus.js').CampusSnapshot> {
