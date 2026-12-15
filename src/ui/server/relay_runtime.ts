@@ -1,5 +1,6 @@
 import { Bridge, type BridgeEvent, type BridgeOptions, type BridgeStatus } from '../../bridge/bridge.js'
 import { IdentityStore } from '../../bridge/identity.js'
+import { validateCampus } from '../../relay/campus.js'
 import { ComputerSync } from '../../relay/computer_sync.js'
 import { RelayClient } from '../../relay/client.js'
 import { parseRelayUrl, type RelaySettings } from './relay_settings.js'
@@ -83,6 +84,13 @@ export class RelayRuntime {
 
   get activity() {
     return { running: !!this.bridge, busy: !!this.currentTask, phase: this.phase }
+  }
+
+  async campus() {
+    const snapshot = await (await this.identityStore).campus()
+    if (!snapshot?.board) return { board: null }
+    validateCampus(snapshot, 0)
+    return { board: snapshot.board, updated_at: snapshot.updated_at, revision: snapshot.revision }
   }
 
   /** 当前状态。 */

@@ -347,6 +347,8 @@ src/data/tools/skill/builtin/<name>/SKILL.md
 
 ## 手机转交（Agent Relay）
 
+本机 Web 服务提供只读接口 `GET /api/relay/campus`，返回当前配对手机最近一次同步的看板、版本和更新时间。没有副本或手机已关闭同步且清除已送达时，`board` 为 `null`。关闭电脑桥接后，仍可读取上次同步的副本。
+
 通过 Agent Relay，手机 App `enco` 可以把任务交给电脑上的 humanize-agent 处理，并在手机上查看进度、回答提问、审批命令和下载结果。电脑上的连接、配对和运行状态都在 Web UI 的设置面板里管理。
 
 ### 在网页上使用
