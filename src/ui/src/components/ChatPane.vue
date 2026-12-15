@@ -12,7 +12,7 @@ import PhoneShare from './PhoneShare.vue'
 import { argSummary } from '../toolSummary'
 import { parseRefs } from '../convRefs'
 import { homeIntro } from '../homeIntro'
-import { withLifeOffers } from '../life'
+import { lifeModes, withLifeOffers } from '../life'
 
 const props = defineProps({
   view: { type: String, default: 'home' },
@@ -57,6 +57,18 @@ const participants = computed(() => [
 ])
 const busyCount = computed(() => props.agents.filter((agent) => ['running', 'waiting', 'paused'].includes(agent.status)).length)
 const scroller = ref(null)
+const scene = computed(() => lifeModes[props.life?.mode])
+const suggestions = computed(() => {
+  const session = props.life
+  if (!session || props.composer.running || session.start || session.messages.at(-1)?.kind !== 'agent'
+    || session.messages.some(m => m.kind === 'user')) return []
+  return scene.value?.prompts ?? []
+})
+let previousScroll
+function openLife(offer) {
+  previousScroll = scroller.value?.scrollTop
+  emit('open-life', offer)
+}
 
 // 相邻的相同调用（同一工具、同一参数摘要，中间只隔着思考块）合并成一张卡片，显示 ×N；
 // 夹在它们之间的思考块不再单独展示
@@ -126,7 +138,7 @@ const waiting = computed(() => {
   const list = props.msgs
   const last = list.at(-1)
   if (!last) return false
-  if (last.kind === 'user') return true
+  if (last.kind === 'user' || last.kind === 'life-start') return true
   if (last.kind === 'thinking') return !last.streaming
   if (last.kind === 'chip') {
     // 同一批并行调用里还有没完成的，就不算在等模型
@@ -139,8 +151,19 @@ const waiting = computed(() => {
   return false
 })
 
-watch([() => props.msgs, waiting, () => props.queued.length, () => props.channel.length, busyCount], () => {
+watch([() => props.msgs, waiting, () => props.queued.length, () => props.channel.length, busyCount, () => props.life?.id], () => {
+  if (!props.life && previousScroll != null) {
+    const top = previousScroll
+    previousScroll = undefined
+    nextTick(() => { if (scroller.value) scroller.value.scrollTop = top })
+    return
+  }
   if (props.view !== 'chat' && !props.life) return
+  // 展开原话或往上翻时，避免新到的回复把正在阅读的内容推走。
+  const current = scroller.value
+  if (props.life && current && current.querySelector('.m-life-start')
+    && current.scrollHeight - current.scrollTop - current.clientHeight > 80
+    && props.msgs.at(-1)?.kind !== 'user') return
   nextTick(() => {
     const el = scroller.value
     if (el) el.scrollTop = el.scrollHeight
@@ -181,10 +204,10 @@ defineExpose({
       <button v-if="view === 'home'" class="ghost home-checkin" :disabled="composer.busy" @click="emit('growth', 'checkin')">
         <GrowthIcon name="review" />本周打卡
       </button>
-      <button v-if="view === 'history'" class="ghost" :disabled="composer.busy" title="基于此对话开启新对话" @click="emit('fork')">引用到新对话</button>
-      <PhoneShare v-if="view === 'chat' && conversationId" :key="conversationId" :context="conversationId"
+      <button v-if="view === 'history' && !life" class="ghost" :disabled="composer.busy" title="基于此对话开启新对话" @click="emit('fork')">引用到新对话</button>
+      <PhoneShare v-if="view === 'chat' && conversationId && !life" :key="conversationId" :context="conversationId"
         :disabled="composer.running || composer.phoneBusy || composer.busy" />
-      <button v-if="view === 'chat' || traceAvailable" class="ghost trace-toggle" :aria-expanded="traceOpen" :class="{ on: traceOpen }" @click="emit('toggle-trace')">
+      <button v-if="(!life || traceOpen) && (view === 'chat' || traceAvailable)" class="ghost trace-toggle" :aria-expanded="traceOpen" :class="{ on: traceOpen }" @click="emit('toggle-trace')">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h6"/></svg>
         {{ view === 'chat' ? '执行轨迹' : '团队回看' }}
       </button>
@@ -217,13 +240,16 @@ defineExpose({
             :can-retry="m.id === retryId"
             :can-edit="view === 'chat' && !composer.running && !life"
             :can-open-life="!composer.running && !composer.busy && !composer.phoneBusy && !life && !queued.length && Boolean(composer.historyId || conversationId)"
-            @open-life="offer => emit('open-life', offer)"
+            @open-life="openLife"
             @edit="text => emit('edit', m.id, text)"
             @retry="emit('retry', m.id)"
             @decide="(id, ok) => emit('decide', id, ok)"
             @answer="(id, answers) => emit('answer', id, answers)" />
         </TransitionGroup>
-        <div v-if="waiting && !team" class="think-live" role="status"><ToolIcon name="thinking" />思考中…</div>
+        <div v-if="waiting && !team" class="think-live" role="status"><ToolIcon name="thinking" />{{ scene && life.start ? scene.waiting : '思考中' }}…</div>
+        <div v-if="suggestions.length" class="life-prompts" aria-label="追问建议">
+          <button v-for="p in suggestions" :key="p" @click="composerRef?.append(p)">{{ p }}</button>
+        </div>
         <div v-for="q in team || life ? [] : queued" :key="q.id" class="m m-user m-queued">
           <div class="msg-u q" tabindex="0">
             <span class="q-text">{{ q.text }}</span>
@@ -256,11 +282,15 @@ defineExpose({
         <button class="link" @click="emit('open-relay')">查看进度</button>
       </div>
       <div v-if="life" class="life-status" role="status">
-        <span>{{ life.title }} · 临时交流</span>
-        <button class="link" :disabled="composer.running" @click="emit('close-life')">{{ life.historyId ? '返回历史对话' : '回到日常对话' }}</button>
+        <span><i aria-hidden="true"></i>{{ life.title }}</span>
+        <button :disabled="composer.running" @click="emit('close-life')">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5-6 6 6 6M3 11h11q7 0 7 8"/></svg>
+          {{ life.historyId ? '返回历史对话' : '回到日常对话' }}
+        </button>
       </div>
       <Composer
         :simulating="Boolean(life)"
+        :life-placeholder="scene?.placeholder"
         :key="composer.historyId ?? 'live'"
         ref="composerRef"
         v-bind="composer"

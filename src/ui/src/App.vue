@@ -93,7 +93,8 @@ const shownMsgs = computed(() => {
   const base = view.value !== 'history' ? msgs.value : history.messages.value.map((message) =>
     message.kind === 'agent' ? { ...message, model: message.model || model.value } : message
   )
-  return visibleLife.value ? [...base, ...visibleLife.value.messages] : base
+  const session = visibleLife.value
+  return session ? [...base, { kind: 'life-start', id: 'life-' + session.id, session }, ...session.messages] : base
 })
 
 

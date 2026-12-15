@@ -15,6 +15,7 @@ import { pickDirectory } from '../api'
 const props = defineProps({
   historyId: String,
   simulating: Boolean,
+  lifePlaceholder: String,
   running: Boolean,
   busy: Boolean,
   mode: { type: String, default: 'workspace' },
@@ -62,7 +63,7 @@ const modeLabel = computed(() => props.mode === 'workspace' ? '工作区' : '审
 const toChannel = computed(() => props.running && props.members.length > 0 && !refs.value.length
   && (props.group || draft.value.trim().startsWith('@')))
 const placeholder = computed(() => {
-  if (props.simulating) return '说说你的想法，结束后不保留这段交流…'
+  if (props.simulating) return props.lifePlaceholder || '说说你的想法…'
   if (props.phoneBusy) return '正在处理手机发来的任务，结束后才能在这里发消息…'
   if (props.historyId) return '继续这条对话…'
   if (props.group) {
@@ -289,9 +290,13 @@ defineExpose({
         </div>
       </Popover>
 
+      <span v-if="simulating" class="life-note">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke-dasharray="3 3.28"/><path d="M12 7v5l3 2"/></svg>
+        临时交流，退出后不保留回复
+      </span>
       <span class="grow"></span>
       <span v-if="modelName && !simulating" class="model">{{ modelName }}</span>
-      <span v-if="speed" class="model speed" title="最近一次生成速度">{{ speed }} token/s</span>
+      <span v-if="speed && !simulating" class="model speed" title="最近一次生成速度">{{ speed }} token/s</span>
 
       <Popover v-if="!simulating" :open="openPop === 'eff'" align="right" width="300px" @close="close('eff')">
         <template #trigger>

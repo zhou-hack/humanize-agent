@@ -215,7 +215,8 @@ export function toViewMessages(conversationId, offset, messages, calls = new Map
       calls.clear()
       for (const call of message.calls ?? []) calls.set(call.id, call)
       if (message.role === 'assistant' && !message.text?.trim()) return
-      out.push({ id, at, kind: message.role === 'user' ? 'user' : 'agent', text: message.text })
+      out.push({ id, at, kind: message.role === 'user' ? 'user' : 'agent', text: message.text,
+        ...(message.life ? { life: message.life } : {}) })
       return
     }
     // 调用和结果可能分属两页。旧版记录仅有摘要时不推断执行是否成功。

@@ -313,14 +313,54 @@ pre{margin:0}
 .mention-none{padding:12px 10px;font-size:13px;color:var(--muted)}
 .msg-u{margin-left:auto;max-width:85%;width:fit-content;background:var(--hover);padding:9px 15px;border-radius:16px 16px 4px 16px;white-space:pre-wrap;word-break:break-word}
 .m-user{display:flex;flex-direction:column;align-items:flex-end}
-.life-invite,.life-status{display:flex;align-items:center;gap:9px;color:var(--accent-ink);font-size:13px}
-.life-invite{background:var(--accent-soft);padding:10px 14px;border-radius:14px;max-width:100%;min-height:44px;overflow-wrap:anywhere}
-.life-invite:hover:not(:disabled){box-shadow:inset 0 0 0 1px var(--accent-ink)}
-.life-invite:disabled{background:var(--side);color:var(--muted);cursor:default}
-.life-status{width:min(700px,100%);justify-content:space-between;flex-wrap:wrap;min-height:44px}
-.life-status button{min-height:44px;text-decoration:underline;text-underline-offset:3px}
-.life-invite:focus-visible,.life-status button:focus-visible{outline:2px solid var(--accent-ink);outline-offset:3px}
-.life-status button:disabled{color:var(--muted);cursor:default}
+/* 人生存档沿用主对话的消息流与输入框。 */
+.life-mark{width:30px;height:30px;border-radius:50%;box-shadow:inset 0 0 0 1px var(--line)}
+.m-agent+.m-life,.m-user+.m-life{margin-top:-30px}
+.m-agent:has(+.m-life) .msg-tools{justify-content:flex-end}
+.life-invite,.life-entry-row,.life-source,.life-status,.life-status span,.life-status button,.life-note{display:flex;align-items:center;gap:7px}
+.life-invite,.life-status button,.life-source{color:var(--accent-ink);min-height:40px;font-size:13px;border-radius:9px;transition:background-color .18s,border-color .18s}
+.life-invite{max-width:100%;overflow-wrap:anywhere;font-weight:500}
+.life-invite.preview{gap:13px;padding:12px 16px 12px 12px;border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--text);font-size:14px}
+.life-invite.preview:hover:not(:disabled){border-color:var(--accent)}
+.life-invite.preview small,.life-entry small{display:block;font-size:12px;margin-top:2px;color:var(--muted);font-weight:400}
+.life-invite.preview .life-mark{width:46px;height:46px;border-radius:12px}
+.life-arrow{color:var(--accent-ink);margin-left:12px;transition:transform .2s var(--ease-out)}
+.life-invite:hover .life-arrow{transform:translateX(3px)}
+.life-invite.replay{min-height:36px;padding:5px 11px;background:var(--accent-soft)}
+.life-invite.replay:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 14%,var(--accent-soft))}
+.life-source{color:var(--muted);gap:4px;padding:0 9px}
+.life-source[aria-expanded=true] svg{transform:rotate(180deg)}
+.life-source:hover,.life-status button:hover:not(:disabled){background:var(--hover);color:var(--text)}
+.life-invite:disabled,.life-status button:disabled{color:var(--muted);cursor:default}
+.life-entry-row{flex-wrap:wrap;color:var(--muted);font-size:13px}
+.life-entry blockquote{margin:8px 0 6px;padding:4px 14px;border-left:2px solid var(--accent);white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.75 var(--serif)}
+.life-entry small{font-family:system-ui,sans-serif;margin:0 0 4px}
+.m-life-start{margin-top:-12px}
+.life-entry.active .life-entry-row{min-height:32px}
+.life-rule{height:1px;background:var(--line2);flex:1;margin-inline:6px}
+.life-reply .msg-who{gap:7px;margin-bottom:10px}
+.life-reply .msg-who .nm{font-weight:600;font-size:14px;margin-right:2px}
+.msg-who .ai-tag.rewind-tag{color:var(--accent-ink);background:var(--accent-soft);white-space:nowrap}
+.life-views{display:grid;gap:16px}
+.life-views h4{display:flex;align-items:center;gap:8px;margin:0 0 5px;font:600 13px/1.6 Inter,"Noto Sans SC",system-ui,sans-serif}
+.life-views.roundtable{position:relative;gap:18px}
+.life-views.roundtable section{position:relative;padding-left:35px;min-width:0}
+.life-views.roundtable .life-mark{position:absolute;left:2px;top:-1px;width:24px;height:24px}
+.life-views.roundtable section:not(:last-child)::before{content:"";position:absolute;left:13px;top:29px;bottom:-12px;border-left:1px dashed var(--line2)}
+.life-views .past h4,.life-views .a h4{color:var(--accent-ink)}
+.life-views .future h4,.life-views .b h4{color:var(--ok)}
+.life-views.branch{grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:12px}
+.life-views.branch section:not(.follow){background:var(--card);border:1px solid var(--line);border-radius:14px;font-size:15px;padding:15px 16px}
+.life-views .follow{grid-column:1/-1;display:flex;align-items:baseline;gap:12px}
+.life-views .follow h4{flex:none;color:var(--muted)}
+.life-status{width:min(700px,100%);justify-content:space-between;padding:0 8px 4px 14px;min-height:48px;flex-wrap:wrap;font-size:13px}
+.life-status span{font-weight:500}
+.life-status i{width:7px;height:7px;background:var(--accent-fill);box-shadow:0 0 0 4px var(--accent-soft);border-radius:50%;margin-right:4px}
+.life-status button{padding-inline:8px}
+.life-note{color:var(--muted);font-size:12px;margin-left:4px}
+.life-prompts{display:flex;flex-wrap:wrap;gap:8px;margin-top:-14px}
+.life-prompts button{border:1px solid var(--line2);border-radius:20px;padding:8px 13px;font-size:13px;color:var(--muted)}
+.life-prompts button:hover{background:var(--card);color:var(--accent-ink);border-color:var(--accent)}
 .msg-u.editable{cursor:text;transition:background-color .15s}
 .msg-u.editable:hover{background:var(--hover2,var(--line))}
 .msg-edit{width:min(560px,100%);display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--line2);border-radius:16px;background:var(--card)}
@@ -338,9 +378,6 @@ pre{margin:0}
 .msg-who{display:flex;align-items:center;gap:8px;margin-bottom:14px;font:500 13px Inter,"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:var(--muted)}
 .msg-who .nm{color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .msg-who .ai-tag{font-size:10.5px;font-weight:600;line-height:16px;padding:0 6px;border-radius:5px;background:var(--hover);color:var(--muted)}
-.msg-who .rewind-avatar,.msg-who .rewind-tag{color:var(--accent-ink);background:var(--accent-soft)}
-.msg-who .rewind-avatar{display:grid;place-items:center;flex:none;width:26px;height:26px;border-radius:50%}
-.msg-who .rewind-tag{white-space:nowrap}
 .msg-who .tm{font-size:12px;font-weight:400;color:var(--muted);white-space:nowrap}
 /* 图标直接显示在背景上，不加底色和边框；大小与位置由 ModelAvatar 按各图标的图形范围决定。
    图片绝对定位并居中：这样它的百分比尺寸相对头像框计算，不会被自身撑开 */

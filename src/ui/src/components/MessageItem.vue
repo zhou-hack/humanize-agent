@@ -4,6 +4,9 @@ import ApprovalCard from './ApprovalCard.vue'
 import QuestionCard from './QuestionCard.vue'
 import ToolIcon from './ToolIcon.vue'
 import ModelAvatar from './ModelAvatar.vue'
+import LifeEntry from './LifeEntry.vue'
+import LifeMark from './LifeMark.vue'
+import { lifeModes, lifeSections } from '../life'
 import RefCard from './RefCard.vue'
 import { parseRefs } from '../convRefs'
 import { argSummary, toolLabel } from '../toolSummary'
@@ -63,6 +66,7 @@ const status = computed(() => {
   return props.msg.step?.status
 })
 const userParts = computed(() => props.msg.kind === 'user' ? parseRefs(props.msg.text) : { refs: [], body: '' })
+const sections = computed(() => lifeSections(props.msg.lifeMode, props.msg.text))
 const agentHtml = computed(() => props.msg.kind === 'agent' ? renderMarkdown(props.msg.text) : '')
 const thinkOpen = ref(Boolean(props.msg.streaming))
 watch(() => props.msg.streaming, (streaming) => { thinkOpen.value = Boolean(streaming) })
@@ -103,20 +107,22 @@ function copyText(text) {
     </div>
     </template>
 
-    <div v-else-if="msg.kind === 'agent'" class="msg-a">
+    <div v-else-if="msg.kind === 'agent'" class="msg-a" :class="{ 'life-reply': msg.lifeMode }">
       <div v-if="msg.model || msg.agentName" class="msg-who">
-        <span v-if="msg.rewind" class="rewind-avatar" aria-hidden="true">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 11a9 9 0 1 1 2.5 7M3 5v6h6M12 7v5l3 2"/>
-          </svg>
-        </span>
+        <LifeMark v-if="msg.lifeMode" :mode="msg.lifeMode" />
         <ModelAvatar v-else :model="msg.model" :name="msg.agentName" :size="26" />
         <span class="nm">{{ msg.agentName || msg.model }}</span>
-        <span v-if="!msg.agentName || msg.rewind" class="ai-tag">AI</span>
-        <span v-if="msg.rewind" class="ai-tag rewind-tag">回溯</span>
+        <span v-if="!msg.agentName || msg.lifeMode" class="ai-tag">AI</span>
+        <span v-if="msg.lifeMode" class="ai-tag rewind-tag">{{ lifeModes[msg.lifeMode].tag }}</span>
         <span v-if="timeText" class="tm">{{ timeText }}</span>
       </div>
-      <div class="markdown" v-html="agentHtml"></div>
+      <div v-if="sections.length" class="life-views" :class="msg.lifeMode">
+        <section v-for="(part, index) in sections" :key="index" :class="part.kind">
+          <h4><LifeMark v-if="msg.lifeMode === 'roundtable'" :mode="part.kind" />{{ part.title }}</h4>
+          <div class="markdown" v-html="renderMarkdown(part.text)"></div>
+        </section>
+      </div>
+      <div v-else class="markdown" v-html="agentHtml"></div>
       <div v-if="!msg.streaming" class="msg-tools">
         <button class="tool-btn" title="复制" aria-label="复制" @click="copyText(msg.text)">
           <svg v-if="!copied" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
@@ -129,10 +135,9 @@ function copyText(text) {
       </div>
     </div>
 
-    <button v-else-if="msg.kind === 'life'" class="life-invite" :disabled="!canOpenLife"
-      @click="emit('open-life', msg.offer)">
-      <ToolIcon name="offer_life_save" />{{ msg.offer.label }}<span aria-hidden="true">→</span>
-    </button>
+    <LifeEntry v-else-if="msg.kind === 'life'" :offer="msg.offer" :disabled="!canOpenLife"
+      @open="emit('open-life', msg.offer)" />
+    <LifeEntry v-else-if="msg.kind === 'life-start'" :offer="msg.session" active />
     <details v-else-if="msg.kind === 'chip' && msg.step" class="call" :class="status">
       <summary>
         <ToolIcon :name="msg.tool" />

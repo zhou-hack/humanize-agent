@@ -179,9 +179,14 @@ export function useAgentRun() {
         break
 
       case 'life_start': {
-        const identity = lifeIdentity(ev)
+        const identity = { ...lifeIdentity(ev), id: ev.id, mode: ev.mode, date: ev.date, quote: ev.quote }
         if (life.value?.id === ev.id) Object.assign(life.value, identity)
-        else life.value = { ...identity, id: ev.id, start: true, messages: [] }
+        else {
+          const last = msgs.value.at(-1)
+          const direct = !msgs.value.some(m => m.tool === 'offer_life_save' && m.step?.life?.entry_id === ev.id)
+          if (last?.kind === 'user' && direct) last.life = { ...identity, direct }
+          life.value = { ...identity, start: true, messages: [] }
+        }
         break
       }
 
@@ -205,7 +210,7 @@ export function useAgentRun() {
         if (!streamingEl) {
           // 回复头部显示模型 logo 与名字
           turnMessages.value.push({ id: uid(), at: Date.now(), kind: 'agent', text: '', streaming: true, model: model.value,
-            agentName: life.value?.title, rewind: life.value?.rewind })
+            agentName: life.value?.title, lifeMode: life.value?.mode })
           streamingEl = turnMessages.value.at(-1)
         }
         streamingEl.text += ev.text
@@ -383,7 +388,7 @@ export function useAgentRun() {
       const offer = base.map(lifeOffer).find(o => o?.id === run.life.id)
       life.value = { ...offer, ...run.life, title: offer?.title || '人生存档 · AI 模拟', messages: [] }
     }
-    turnMessages.value.push({ id: uid(), at: Date.now(), kind: 'user', text: run.text })
+    if (!run.life?.start) turnMessages.value.push({ id: uid(), at: Date.now(), kind: 'user', text: run.text })
     void startRun(run.text, true).then(advance)
   }
 
@@ -517,7 +522,8 @@ export function useAgentRun() {
     thinkingEl = null
     running.value = true
     status.value = '执行中'
-    if (!resuming) turnMessages.value.push({ id: uid(), at: Date.now(), kind: 'user', text })
+    const showUser = !resuming && !life.value?.start
+    if (showUser) turnMessages.value.push({ id: uid(), at: Date.now(), kind: 'user', text })
     activeController = new AbortController()
 
     let result = 'done'
@@ -542,19 +548,19 @@ export function useAgentRun() {
         status.value = '待命'
         if (conversationId.value) await restoreConversation(conversationId.value).catch(() => {})
       } else if (!started && error.status === 412) {
-        turnMessages.value.pop()
+        if (showUser) turnMessages.value.pop()
         status.value = '未发送'
-        returnedText = text
+        if (showUser) returnedText = text
         result = 'error'
       } else if (!started && error.status === 409 && phoneBusyMessage(error.message)) {
         // 手机发来的任务正在执行：请求没被受理。撤回刚加的用户消息，把文字交还给输入框，不重试
-        turnMessages.value.pop()
+        if (showUser) turnMessages.value.pop()
         phoneRunning.value = true
-        returnedText = text
+        if (showUser) returnedText = text
         result = 'phone-busy'
       } else if (!started && error.status === 409) {
         // 请求没被受理：撤回刚加的用户消息，等一会重发
-        turnMessages.value.pop()
+        if (showUser) turnMessages.value.pop()
         result = 'retry'
       } else {
         result = activeController.signal.aborted ? 'aborted' : 'error'
