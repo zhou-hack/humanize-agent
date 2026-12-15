@@ -77,8 +77,8 @@ function fingerprint(text: string): string {
 
 // 主 Agent 每轮只保留一份可用原话列表。模拟对话不用主会话的消息数组，也不开放工具。
 export class LifeMemory {
-  private turn?: { message: StoredMessage; sources: Map<string, Candidate> }
-  private exchange?: { id: string; history: LlmMessage[] }
+  private turn?: { message: StoredMessage; sources: Map<string, Candidate>; directId?: string }
+  private exchange?: { id: string; history: LlmMessage[]; shareOpening: boolean }
 
   constructor(private readonly store: MemoryStore, private readonly core: CoreMemory) {}
 
@@ -95,12 +95,14 @@ export class LifeMemory {
     if (/^(?:想|想的|我想|好|好的|可以|愿意|我愿意|聊聊|开始|是的|进入|想和那时的自己聊聊|想和当时的我聊聊)[呀啊吧！!。]*$/.test(text)) {
       const last = db.prepare(`SELECT id FROM life_offers WHERE turn_id = (
         SELECT id FROM messages WHERE conversation_id = ? AND role = 'user' AND id < ? ORDER BY id DESC LIMIT 1
-      )`).get(message.conversationId, message.id)
+      ) AND EXISTS (SELECT 1 FROM messages WHERE conversation_id = ? AND role = 'tool'
+        AND id > life_offers.turn_id AND id < ? AND instr(text, life_offers.id) > 0)`)
+        .get(message.conversationId, message.id, message.conversationId, message.id)
       if (last) return { id: String(last.id), start: true }
       return
     }
     if (!sources.size || !requestedPeriod(text, message.createdAt)
-        || /不想|不要|别|假如|如果|怎么实现|举例|[“「『"‘]/.test(text)) return
+        || /不想|(?<!要)不要|别|假如|如果|怎么实现|举例|[“「『"‘]/.test(text)) return
     const table = /(?:想听听|想听|请|我想|让).*(?:毕业后|未来的我|圆桌)/.test(text)
     if (!table && !/(?:^|[，。！!？?；,])(?:我)?(?:想要?|请让我|让我|能不能|可以)?(?:和|跟|与).{1,22}的(?:自己|我)(?:聊聊|聊一聊|说说话|对话|聊天)/.test(text)) return
     const source = sources.get('c1')
@@ -108,6 +110,7 @@ export class LifeMemory {
     const id = randomUUID()
     db.prepare(`INSERT INTO life_offers(id,mode,turn_id,source_id,evidence) VALUES(?,?,?,?,?)`)
       .run(id, table ? 'roundtable' : 'reunion', message.id, source.id, source.evidence)
+    this.turn.directId = id
     return { id, start: true }
   }
 
@@ -225,6 +228,11 @@ export class LifeMemory {
     return { id, mode: row.mode, date: date(row.at) }
   }
 
+  // 直接点名时，用户已在对分身说话。点击或接受邀请时，不带入邀请前的普通聊天。
+  private sharesOpening(turn: LifeTurn): boolean {
+    return turn.start ? this.turn?.directId === turn.id : this.exchange?.shareOpening === true
+  }
+
   async request(turn: LifeTurn, conversationId: string, text: string): Promise<LlmRequest> {
     const core = await this.core.read()
     const row = this.lookup(turn.id, conversationId)
@@ -237,6 +245,7 @@ export class LifeMemory {
     const facts = { date: date(row.at), quote: row.evidence, aiQuestion: row.question,
       core: core.entries.filter(e => !e.replacedBy && snapshot.core.includes(fingerprint(e.id + ':' + e.content))).map(e => e.content),
       past: snapshot.events.map(id => evidence.get(id, row.id, row.at)?.evidence).filter((s): s is string => typeof s === 'string' && canArchive(s)),
+      ...(row.mode === 'reunion' && this.sharesOpening(turn) ? { sharedNow: row.topic } : {}),
       ...(row.mode === 'roundtable' ? { publicTopic: row.topic } : {}) }
     return {
       system: renderPrompt('task/life-reply') + '\n场景：' + row.mode,
@@ -254,6 +263,6 @@ export class LifeMemory {
     // 保留首轮后的最近几轮，起点每次都从仍有效的原话恢复。
     const history = request.messages.slice(1)
     history.push({ role: 'assistant', content: answer })
-    this.exchange = { id: turn.id, history: history.slice(-13) }
+    this.exchange = { id: turn.id, history: history.slice(-13), shareOpening: this.sharesOpening(turn) }
   }
 }
