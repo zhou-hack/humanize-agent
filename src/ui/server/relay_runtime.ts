@@ -1,7 +1,7 @@
 import { Bridge, type BridgeEvent, type BridgeOptions, type BridgeStatus } from '../../bridge/bridge.js'
 import { IdentityStore } from '../../bridge/identity.js'
 import { validateArchive } from '../../relay/phone_archive.js'
-import { validateCampus } from '../../relay/campus.js'
+import { validateCampus, type CampusSnapshot } from '../../relay/campus.js'
 import { ComputerSync } from '../../relay/computer_sync.js'
 import { RelayClient } from '../../relay/client.js'
 import { parseRelayUrl, type RelaySettings } from './relay_settings.js'
@@ -94,7 +94,7 @@ export class RelayRuntime {
     return { archive: snapshot.archive, updated_at: snapshot.updated_at, revision: snapshot.revision }
   }
 
-  async campus() {
+  async campus(): Promise<CampusSnapshot | { board: null }> {
     const snapshot = await (await this.identityStore).campus()
     if (!snapshot?.board) return { board: null }
     validateCampus(snapshot, 0)
