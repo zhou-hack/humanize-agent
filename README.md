@@ -1,5 +1,7 @@
 # humanize-agent
 
+了解 enco 如何帮助大学生记录项目经历、复盘和准备面试，可先读 [项目概览](项目概览.md)。
+
 一个具备长期记忆、真实工具调用和本机 Web UI 的 TypeScript Agent。
 
 humanize-agent 会把持续交互中有价值的信息保存下来，并在后续对话中自然使用。项目包含三级记忆、Agent 主循环、工作区文件工具、命令权限控制、交互 CLI，以及接入真实 Agent 的 Vue Web UI。

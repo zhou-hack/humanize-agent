@@ -363,6 +363,7 @@ TAVILY_API_KEY=                  # 可选；配置后注册 web_search
 
 ## 相关文档
 
+- [enco 产品概览与答辩演示顺序](../项目概览.md)
 - 项目说明与使用指南：[README.md](../README.md)
 - 多 Agent 团队设计：[docs/multi-agent.md](multi-agent.md)
 - enco（大学生成长合伙人）设计草案：[docs/design1.md](design1.md)
