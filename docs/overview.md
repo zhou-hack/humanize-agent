@@ -279,6 +279,7 @@ CLI 和 Web UI 不再传入团队提供器，网页关闭团队接口与入口�
 
 ### Web UI
 
+- 模型头像由 `src/ui/server/model_logos.ts` 按模型名片段匹配，忽略大小写。服务从项目根目录下的 `src/data/llm-logos/` 读取随仓库提供的 PNG。新增品牌时，同步更新匹配规则、图标和[来源清单](../src/data/llm-logos/SOURCES.md)。
 - `npm run ui` 构建后端与 Vue 并启动 `http://127.0.0.1:3210`；仅监听本机，生产服务器直接托管 `dist/ui/web/`，密钥、文件和 SQLite 不进入浏览器。开发模式使用 `npm run ui:api` 与 `npm run ui:dev`，Vite 将 `/api` 代理到 3210。
 - 桥接通道（手机转交）：`POST /api/bridge/runs` 由桥接进程调用，按对话 ID 运行，不经过页面。`new_conversation: true` 新建对话，`conversation_id` 切换到指定的未归档对话；请求的响应是一条 SSE 流，第一条 `conversation_started` 带上新对话的 ID，之后是 `message_delta`、`tool_call`、`tool_result`、`approval_request`、`question_request`，最后一条 `run_end`。回答互动走 `POST /api/bridge/approvals` 与 `/api/bridge/questions`，中止走 `POST /api/bridge/stop`；桥接的连接断开时运行被中止。桥接通道占用会话期间，页面发起任务、新建对话、切换工作区、权限与模式、修改设置都返回 409，`GET /api/state` 里的 `bridge_running` 为 `true`。`MemoryService.openConversation` 与 `switchConversation` 负责新建与切换对话。
 - 手机转交接口：桥接可以直接在 Web UI 进程里运行，由设置面板控制。`GET /api/relay` 返回运行状态（是否开启、状态与原因、是否已配对、等待扫码时的配对码与二维码、正在执行和最近结束的任务、最近日志），`GET`/`PUT /api/relay/settings` 读写 Relay 地址，`POST /api/relay/start`、`/stop`、`/unpair` 开启、关闭、解除绑定。地址保存在 `src/data/relay-settings.json`（`RelaySettings`），环境变量 `HUMANIZE_RELAY_URL` 优先；只接受 https，运行期间不能修改。`RelayRuntime` 管理进程内的桥接，把 `Bridge` 的通知转成界面状态：停止的原因（关闭、设备被撤销、运行出错）会保留在状态里。身份目录里的运行锁（`IdentityStore.acquireRunLock`）保证同一时间只有一个桥接使用这份设备身份，网页里开启的和命令行启动的不能同时运行。前端对应 `RelayPanel.vue`（设置面板底部的「手机转交」）；手机任务执行期间 `Composer` 暂停发送，聊天区显示提示，被拒绝的消息文字会回到输入框。

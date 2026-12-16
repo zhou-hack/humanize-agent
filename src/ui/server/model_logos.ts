@@ -13,7 +13,7 @@ export interface LogoInfo {
 /**
  * 模型名 → 品牌 logo 的匹配规则。
  * 键是小写的模型名片段，按顺序匹配：先匹配到的优先，所以更具体的写在前面。
- * 素材来自各品牌官方或开源图标库，商标归各权利人所有；文件只放在本机，不入库。
+ * 图标随仓库提供，素材来源见 src/data/llm-logos/SOURCES.md。
  */
 const LOGO_RULES: ReadonlyArray<readonly [fragment: string, brand: string, file: string]> = [
   ['claude', 'Claude', 'claude'],

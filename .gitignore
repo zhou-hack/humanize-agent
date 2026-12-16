@@ -42,8 +42,10 @@ src/data/llm-settings.json
 src/data/llm-settings.json.tmp
 src/data/llm-profiles.json
 src/data/llm-profiles.json.tmp
-# 模型品牌 logo：商标归各权利人所有，只在本机使用，不入库
-src/data/llm-logos/
+# 模型图标仅收录 PNG 与来源清单
+src/data/llm-logos/*
+!src/data/llm-logos/*.png
+!src/data/llm-logos/SOURCES.md
 src/data/search-settings.json
 src/data/search-settings.json.tmp
 src/data/weixin.json
